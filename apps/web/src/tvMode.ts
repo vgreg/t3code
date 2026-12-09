@@ -17,16 +17,15 @@ export type TvModeState = typeof TvModeStateSchema.Type;
 
 function readStoredState(): TvModeState {
   try {
-    return (
-      getLocalStorageItem(TV_MODE_STORAGE_KEY, TvModeStateSchema) ?? {
-        enabled: false,
-        scale: DEFAULT_TV_SCALE,
-      }
-    );
+    const stored = getLocalStorageItem(TV_MODE_STORAGE_KEY, TvModeStateSchema);
+    if (stored !== null) return stored;
   } catch (error) {
     console.error("Could not read TV mode state.", error);
-    return { enabled: false, scale: DEFAULT_TV_SCALE };
   }
+  return {
+    enabled: globalThis.window?.desktopBridge?.isCustomFrontend?.() === true,
+    scale: DEFAULT_TV_SCALE,
+  };
 }
 
 let state: TvModeState | null = null;

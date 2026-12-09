@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   collectLimitAccounts,
@@ -12,12 +13,13 @@ import { tvGauge } from "./tvHub.logic";
 
 /** Remaining subscription limits as cell gauges. Now is fixed at mount, like Usage. */
 export function TvUsageHud() {
+  const gt = useGT();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [now] = useState(Date.now);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   if (pools.length === 0) return null;
   return (
-    <dl data-tv="gauges" aria-label="Usage limits left">
+    <dl data-tv="gauges" aria-label={gt`Usage limits left`}>
       {pools.flatMap((pool) =>
         displayLimitWindows(pool).map((window) => {
           const gauge = tvGauge(window.remainingPercent);

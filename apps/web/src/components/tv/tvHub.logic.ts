@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import {
   scopeProjectRef,
   scopedProjectKey,
@@ -124,11 +126,11 @@ export function buildTvHub(
 }
 
 const STATUS_GROUPS = [
-  { id: "pinned", title: "Pinned" },
-  { id: "waiting", title: "Waiting on you" },
-  { id: "failed", title: "Failed" },
-  { id: "working", title: "Working" },
-  { id: "idle", title: "Idle" },
+  { id: "pinned", title: msg("Pinned") },
+  { id: "waiting", title: msg("Waiting on you") },
+  { id: "failed", title: msg("Failed") },
+  { id: "working", title: msg("Working") },
+  { id: "idle", title: msg("Idle") },
 ] as const;
 
 function tvStatusGroupId(thread: EnvironmentThreadShell): (typeof STATUS_GROUPS)[number]["id"] {
@@ -138,12 +140,15 @@ function tvStatusGroupId(thread: EnvironmentThreadShell): (typeof STATUS_GROUPS)
 }
 
 /** One ring per state, empty ones left out. A pinned thread is only in the Pinned ring. */
-export function buildTvStatusHub(threads: ReadonlyArray<EnvironmentThreadShell>): TvHubGroup[] {
+export function buildTvStatusHub(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  resolve: MessageResolver = m,
+): TvHubGroup[] {
   return STATUS_GROUPS.map(({ id, title }) => {
     const members = threads.filter((thread) => tvStatusGroupId(thread) === id);
     return {
       key: `status:${id}`,
-      title,
+      title: resolve(title),
       ref: null,
       threads: members,
       tiles: members.map(tvThreadTileKey),

@@ -1,3 +1,5 @@
+import { T, msg, useGT, useMessages } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   scopeProjectRef,
   scopeThreadRef,
@@ -65,11 +67,11 @@ const OPEN_LAYER_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 const STATUS_LABEL: Record<TvThreadStatus, string> = {
-  approval: "Needs approval",
-  input: "Asks you",
-  failed: "Failed",
-  working: "Working",
-  idle: "Idle",
+  approval: msg("Needs approval"),
+  input: msg("Asks you"),
+  failed: msg("Failed"),
+  working: msg("Working"),
+  idle: msg("Idle"),
 };
 
 interface HubState {
@@ -113,11 +115,12 @@ function pageTitle(
   pathname: string,
   target: ReturnType<typeof useThreadRouteTarget>,
   thread: EnvironmentThreadShell | null,
+  resolve: MessageResolver,
 ) {
-  if (target?.kind === "draft") return "New thread";
-  if (target?.kind === "server") return thread?.title ?? "Thread";
-  if (pathname === "/usage") return "Usage";
-  if (pathname.startsWith("/settings")) return "Settings";
+  if (target?.kind === "draft") return resolve(msg("New thread"));
+  if (target?.kind === "server") return thread?.title ?? resolve(msg("Thread"));
+  if (pathname === "/usage") return resolve(msg("Usage"));
+  if (pathname.startsWith("/settings")) return resolve(msg("Settings"));
   return null;
 }
 
@@ -127,6 +130,8 @@ function pageTitle(
  * as it does outside TV mode.
  */
 export function TvShell({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const routeTarget = useThreadRouteTarget();
@@ -158,7 +163,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     ),
     threads,
   );
-  const statusHub = buildTvStatusHub(threads);
+  const statusHub = buildTvStatusHub(threads, resolve);
   // With no live thread there is no status ring to show, so the projects stay up.
   const grouping = storedGrouping === "status" && statusHub.length > 0 ? "status" : "project";
   const hub = grouping === "status" ? statusHub : projectHub;
@@ -304,8 +309,13 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: `Could not ${fx.action} the thread`,
-        description: error instanceof Error ? error.message : "An error occurred.",
+        title:
+          fx.action === "settle"
+            ? gt`Could not settle the thread`
+            : fx.action === "pin"
+              ? gt`Could not pin the thread`
+              : gt`Could not unpin the thread`,
+        description: error instanceof Error ? error.message : gt`An error occurred.`,
       }),
     );
   };
@@ -495,7 +505,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     };
   }, []);
 
-  const title = pageTitle(pathname, routeTarget, routeThread);
+  const title = pageTitle(pathname, routeTarget, routeThread, resolve);
   // In a thread the corner names its project; on the hub it names the ring.
   const groupProject = group?.ref ? (projectByKey.get(group.key) ?? null) : null;
   const startProject =
@@ -531,11 +541,11 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
             )}
           </div>
         ) : (
-          <button type="button" data-tv="where" onClick={toHub} aria-label="Back to the hub">
+          <button type="button" data-tv="where" onClick={toHub} aria-label={gt`Back to the hub`}>
             <b>
               <ProjectName project={whereProject} title={whereTitle} />
             </b>
-            <span>{routeThread?.branch ?? "Back to the hub"}</span>
+            <span>{routeThread?.branch ?? gt`Back to the hub`}</span>
           </button>
         )}
         <TvUsageHud />
@@ -609,15 +619,19 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                             <span data-tv="card-project">
                               <ProjectName
                                 project={projectOf(thread)}
-                                title={projectOf(thread)?.title ?? "Project"}
+                                title={projectOf(thread)?.title ?? gt`Project`}
                               />
                             </span>
                             <span data-tv="pip" data-status={tvThreadStatus(thread)}>
-                              {STATUS_LABEL[tvThreadStatus(thread)]}
+                              {resolve(STATUS_LABEL[tvThreadStatus(thread)])}
                             </span>
                             <span data-tv="card-title">{thread.title}</span>
                             <span data-tv="card-meta">
-                              {thread.pinnedAt === null ? null : <b>Pinned</b>}
+                              {thread.pinnedAt === null ? null : (
+                                <b>
+                                  <T>Pinned</T>
+                                </b>
+                              )}
                               {thread.branch ? <span>{thread.branch}</span> : null}
                               <span>{thread.modelSelection.model}</span>
                               <span>{formatRelativeTimeLabel(thread.updatedAt, nowMs)}</span>
@@ -629,11 +643,15 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                               <ProjectName project={entryProject} title={entry.title} />
                             </span>
                             <span data-tv="pip" data-status="new">
-                              New thread
+                              <T>New thread</T>
                             </span>
-                            <span data-tv="card-title">Start a thread here</span>
+                            <span data-tv="card-title">
+                              <T>Start a thread here</T>
+                            </span>
                             <span data-tv="card-meta">
-                              <span>Speak or type the prompt next</span>
+                              <span>
+                                <T>Speak or type the prompt next</T>
+                              </span>
                             </span>
                           </>
                         )}
@@ -711,26 +729,56 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
           <div data-tv="hints">
             {onHub ? (
               <>
-                <Hint keys="← →">Threads</Hint>
-                <Hint keys="↑ ↓">{grouping === "status" ? "Statuses" : "Projects"}</Hint>
-                <Hint keys="Enter">Open</Hint>
-                <Hint keys="G">{grouping === "status" ? "By project" : "By status"}</Hint>
-                <Hint keys="N">New thread</Hint>
-                <Hint keys="P">Pin</Hint>
-                <Hint keys="S">Settle</Hint>
-                <Hint keys="U">Usage</Hint>
-                <Hint keys="+ −">Text size</Hint>
-                <Hint keys="F">Full screen</Hint>
-                <Hint keys="Q">Exit TV mode</Hint>
-                <Hint keys="H">Hide keys</Hint>
+                <Hint keys="← →">
+                  <T>Threads</T>
+                </Hint>
+                <Hint keys="↑ ↓">{grouping === "status" ? gt`Statuses` : gt`Projects`}</Hint>
+                <Hint keys="Enter">
+                  <T>Open</T>
+                </Hint>
+                <Hint keys="G">{grouping === "status" ? gt`By project` : gt`By status`}</Hint>
+                <Hint keys="N">
+                  <T>New thread</T>
+                </Hint>
+                <Hint keys="P">
+                  <T>Pin</T>
+                </Hint>
+                <Hint keys="S">
+                  <T>Settle</T>
+                </Hint>
+                <Hint keys="U">
+                  <T>Usage</T>
+                </Hint>
+                <Hint keys="+ −">
+                  <T>Text size</T>
+                </Hint>
+                <Hint keys="F">
+                  <T>Full screen</T>
+                </Hint>
+                <Hint keys="Q">
+                  <T>Exit TV mode</T>
+                </Hint>
+                <Hint keys="H">
+                  <T>Hide keys</T>
+                </Hint>
               </>
             ) : (
               <>
-                <Hint keys="Esc">Leave the text field, then back</Hint>
-                <Hint keys="[ ]">Previous or next thread</Hint>
-                <Hint keys="Tab">Tables, images and PDFs on screen</Hint>
-                <Hint keys="↑ ↓ Enter">Pick and open one</Hint>
-                <Hint keys="← →">Next item</Hint>
+                <Hint keys="Esc">
+                  <T>Leave the text field, then back</T>
+                </Hint>
+                <Hint keys="[ ]">
+                  <T>Previous or next thread</T>
+                </Hint>
+                <Hint keys="Tab">
+                  <T>Tables, images and PDFs on screen</T>
+                </Hint>
+                <Hint keys="↑ ↓ Enter">
+                  <T>Pick and open one</T>
+                </Hint>
+                <Hint keys="← →">
+                  <T>Next item</T>
+                </Hint>
               </>
             )}
           </div>

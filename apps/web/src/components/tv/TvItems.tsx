@@ -1,3 +1,5 @@
+import { T, Var, msg, useGT } from "gt-react";
+import { m } from "../../i18n/messages";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { lazy, Suspense } from "react";
 
@@ -37,7 +39,9 @@ export function collectTvItems(root: ParentNode): TvItem[] {
       found.push({
         kind: "table",
         name: null,
-        detail: `${Math.max(0, element.rows.length - 1)} rows, ${columns} columns`,
+        detail: m(
+          msg`${{ rows: Math.max(0, element.rows.length - 1) }} rows, ${{ columns }} columns`,
+        ),
         element,
       });
     } else if (element instanceof HTMLImageElement) {
@@ -73,9 +77,10 @@ export function TvItemRail({
   readonly index: number;
   readonly onPick: (index: number) => void;
 }) {
+  const gt = useGT();
   return (
     <div data-tv="rail">
-      <TvWindow title="On screen">
+      <TvWindow title={gt`On screen`}>
         <ul>
           {items.map((item, position) => (
             <li key={item.key}>
@@ -134,10 +139,22 @@ export function TvItemBody({
       ? null
       : resolveMarkdownFileLinkMeta(item.element.getAttribute("href") ?? undefined, thread.cwd);
   if (thread === null || meta === null) {
-    return <p data-tv="item-note">This PDF cannot be opened here.</p>;
+    return (
+      <p data-tv="item-note">
+        <T>This PDF cannot be opened here.</T>
+      </p>
+    );
   }
   return (
-    <Suspense fallback={<p data-tv="item-note">Opening {item.label}…</p>}>
+    <Suspense
+      fallback={
+        <p data-tv="item-note">
+          <T>
+            Opening <Var>{item.label}</Var>…
+          </T>
+        </p>
+      }
+    >
       <TvPdfItem
         environmentId={thread.environmentId}
         threadRef={thread.threadRef}

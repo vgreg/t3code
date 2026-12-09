@@ -10,6 +10,14 @@ Open `/tv` on the device you want to use, or choose **Enter TV mode** in the com
 
 Press `Q` in the hub, or choose **Exit TV mode** in the command palette, to return to the normal layout.
 
+## Load TV mode in the desktop app
+
+Build the web app from the TV mode branch using the instructions in [Custom frontends on desktop](./custom-frontends.md). Use a desktop version that matches the branch's upstream release. For a nightly, set `APP_VERSION` to the version shown in **About T3 Code** when you run `vp build`.
+
+In the desktop app, choose **View → Use Custom Frontend…**, select the fork's `apps/web/dist` folder, and choose **Trust and Use**. TV mode is enabled by default when this build is loaded as a custom frontend. If you exit TV mode, the app remembers that choice. You can re-enter it from the command palette.
+
+Choose **View → Restore Bundled Frontend** to switch back to the desktop app's original frontend.
+
 ## The hub
 
 The hub shows one ring of thread cards at a time. Rings are stacked: by project to begin with, or by status (Pinned, Waiting on you, Failed, Working, Idle) after you press `G`. Threads waiting on you come first, and the project with the most urgent thread is shown first. The top left corner names the current ring and the ones above and below it. Your remaining subscription limits are in the top right corner.
