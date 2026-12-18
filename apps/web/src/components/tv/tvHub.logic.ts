@@ -186,7 +186,7 @@ export function stepTvIndex(index: number, delta: number, count: number) {
 }
 
 const RING_STEP_DEGREES = 33;
-const RING_OPACITY = [1, 0.85, 0.4];
+const RING_OPACITY = [1, 0.98, 0.32];
 
 /** Placement of a ring slot `offset` steps from the focused one; null when out of view. */
 export function tvRingSlot(offset: number): { angle: number; opacity: number } | null {
