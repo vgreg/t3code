@@ -26,7 +26,9 @@ Map your controller to keyboard events. On macOS, you can copy the `t3code` entr
 
 When the prompt has focus, press the left trigger before using a letter shortcut. The right trigger sends the prompt with the default send key.
 
-Press `K` to edit shortcuts. Choose an action, press `Enter`, then press the replacement key or chord. Assigning a key already in use swaps the two assignments. Press the right arrow on an action to edit its displayed button label. For example, enter `LT` beside **Back** and `RT` beside **Select** to match the PadIO profile. Clear the label to show the key again. **Reset** restores all default bindings and labels.
+TV mode shows the Xbox labels from the PadIO profile by default. Arrows indicate the D-pad. A keyboard symbol distinguishes keyboard shortcuts such as `⌨ A` from the controller’s `A` button.
+
+Press `K` to see the actual keyboard shortcuts. Choose an action, press `Enter`, then press the replacement key or chord. Assigning a key already in use swaps the two assignments. Default button labels follow the keys. Press the right arrow on an action to set a custom label, such as `L2` for **Back**. Clear it to restore the default for that key. **Reset** restores all default bindings and labels.
 
 Use a function key such as `F13` or a modifier chord for a shortcut that needs to work while typing. Pick one your operating system and browser pass through to the app.
 

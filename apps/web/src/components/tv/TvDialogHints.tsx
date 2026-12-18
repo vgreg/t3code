@@ -22,7 +22,7 @@ export function TvDialogHints({ modelPicker = false }: { modelPicker?: boolean }
     >
       {hintsToShow.map((id) => (
         <span key={id} className="flex items-center gap-1">
-          <Kbd>{tvLegend(keys, legends, id)}</Kbd>
+          <Kbd>{tvLegend(keys, legends, id, resolve)}</Kbd>
           {resolve(
             id === "left" ? msg("Providers") : id === "right" ? tvLabels.effort : tvLabels[id],
           )}

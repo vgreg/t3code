@@ -100,7 +100,7 @@ export function TvSwitcher({
             className="shrink-0 px-1 text-sm hover:text-primary"
             onClick={() => select(tab - 1)}
           >
-            {tvLegend(keys, legends, "left")}
+            {tvLegend(keys, legends, "left", m)}
           </button>
           <div className="flex flex-1 gap-1 overflow-x-auto" role="tablist">
             {groups.map(([id, label], index) => (
@@ -127,7 +127,7 @@ export function TvSwitcher({
             className="shrink-0 px-1 text-sm hover:text-primary"
             onClick={() => select(tab + 1)}
           >
-            {tvLegend(keys, legends, "right")}
+            {tvLegend(keys, legends, "right", m)}
           </button>
         </div>
         <div

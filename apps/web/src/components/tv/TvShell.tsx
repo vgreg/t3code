@@ -177,7 +177,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     usageVisible = true,
   } = useTvMode();
   const keys = tvBindings(shortcuts);
-  const legend = (action: TvAction) => tvLegend(keys, legends, action);
+  const legend = (action: TvAction) => tvLegend(keys, legends, action, resolve);
   const [zen, setZen] = useState(false);
   const [popup, setPopup] = useState<{ name: TvDialog; target: string | null } | null>(null);
   const chat = useRef<TvChatControls | null>(null);

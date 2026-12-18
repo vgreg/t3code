@@ -1,5 +1,6 @@
 import { createContext, type RefObject } from "react";
 import { msg } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 
 export const tvKeys = {
   threads: "Space",
@@ -117,19 +118,34 @@ export function tvBindings(saved: Readonly<Record<string, string>> | undefined) 
   return keys;
 }
 
-const symbols: Record<string, string> = {
+// PadIO sends fixed keystrokes, so the default button follows the key when actions swap.
+const padIoLabels: Record<string, string> = {
+  Escape: "LT",
+  Enter: "RT",
+  "[": "LB",
+  "]": "RB",
+  N: "A",
+  I: "B",
+  Space: "X",
+  X: "Y",
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",
   ArrowRight: "→",
-  Escape: "Esc",
+  A: "⌨ A",
+  B: "⌨ B",
+  Y: "⌨ Y",
 };
 export function tvLegend(
   keys: typeof tvKeys,
   legends: Readonly<Record<string, string>> | undefined,
   action: TvAction,
+  resolve: MessageResolver,
 ) {
-  return legends?.[action]?.trim() || symbols[keys[action]] || keys[action];
+  const custom = legends?.[action]?.trim();
+  if (custom) return custom;
+  const key = keys[action];
+  return key === "Z" ? `${resolve(msg("Hold"))} Y` : (padIoLabels[key] ?? key);
 }
 
 export interface TvChatControls {

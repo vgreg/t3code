@@ -41,6 +41,7 @@ export function TvLauncher({
   onClose: () => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const { shortcuts, legends } = useTvMode();
   const keys = tvBindings(shortcuts);
   const list = useRef<HTMLDivElement>(null);
@@ -89,11 +90,11 @@ export function TvLauncher({
             <>
               <div className="flex items-center justify-between gap-2 text-primary">
                 <Button variant="outline" disabled={machines.length < 2} onClick={() => step(-1)}>
-                  {tvLegend(keys, legends, "left")}
+                  {tvLegend(keys, legends, "left", resolve)}
                 </Button>
                 <strong className="truncate">{machine.label}</strong>
                 <Button variant="outline" disabled={machines.length < 2} onClick={() => step(1)}>
-                  {tvLegend(keys, legends, "right")}
+                  {tvLegend(keys, legends, "right", resolve)}
                 </Button>
               </div>
               <div
@@ -202,7 +203,7 @@ export function TvBindings({
                   <Input
                     maxLength={12}
                     aria-label={gt`Button label for ${{ action: resolve(tvLabels[action]) }}`}
-                    placeholder={keys[action]}
+                    placeholder={tvLegend(keys, undefined, action, resolve)}
                     value={legends[action] ?? ""}
                     onChange={(event) =>
                       setTvShortcuts(keys, { ...legends, [action]: event.target.value })
