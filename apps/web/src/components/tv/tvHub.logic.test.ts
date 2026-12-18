@@ -11,6 +11,7 @@ import {
   TV_NEW_THREAD_TILE,
   tvArrivals,
   tvGauge,
+  tvQueues,
   tvRingSlot,
   tvThreadStatus,
 } from "./tvHub.logic";
@@ -85,6 +86,36 @@ describe("selectTvThreads", () => {
       "older-idle",
       "reopened",
     ]);
+  });
+});
+
+describe("tvQueues", () => {
+  it("keeps each active thread in one place as snoozes expire, get seen, or wake early", () => {
+    const later = "2026-11-10T13:00:00.000Z";
+    const request = shell("request", { hasPendingApprovals: true, snoozedUntil: later });
+    const woke = shell("woke", { snoozedUntil: NOW });
+    const runningRemotely = shell("remote", { remoteWorking: true });
+    const seen = shell("seen", { snoozedUntil: NOW, lastVisitedAt: later });
+    const sleeping = shell("sleeping", { snoozedUntil: later });
+    const done = shell("done", { settledOverride: "settled" });
+    const shells = [
+      sleeping,
+      seen,
+      runningRemotely,
+      woke,
+      request,
+      done,
+      shell("gone", { deletedAt: NOW }),
+    ];
+    const queues = tvQueues(shells, selectTvThreads(shells, NOW), NOW, {});
+    expect(queues).toEqual({
+      active: [request, woke, runningRemotely, seen],
+      waiting: [request],
+      woke: [woke],
+      working: [runningRemotely],
+      snoozed: [sleeping],
+      settled: [done],
+    });
   });
 });
 

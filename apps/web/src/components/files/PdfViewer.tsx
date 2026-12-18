@@ -753,7 +753,7 @@ export default function PdfViewer(props: {
             disabled={scale <= PDF_MIN_ZOOM}
             onPress={() => stepZoom(-1)}
           >
-            <MinusIcon className="size-3.5" />
+            <MinusIcon data-pdf-zoom="out" className="size-3.5" />
           </FileSurfaceAction>
           <Button
             type="button"
@@ -773,7 +773,7 @@ export default function PdfViewer(props: {
             disabled={scale >= PDF_MAX_ZOOM}
             onPress={() => stepZoom(1)}
           >
-            <PlusIcon className="size-3.5" />
+            <PlusIcon data-pdf-zoom="in" className="size-3.5" />
           </FileSurfaceAction>
           {props.actions}
         </div>

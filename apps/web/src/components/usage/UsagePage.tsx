@@ -47,6 +47,8 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
+import { useTvMode } from "../../tvMode";
+import { tvBindings, tvKey } from "../tv/tvControls";
 import { useUsage } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -184,7 +186,8 @@ function UsageModelDialogHost({
   );
 }
 
-export function UsagePage() {
+export function UsagePage({ onDismiss }: { onDismiss?: () => void } = {}) {
+  const tv = useTvMode();
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
@@ -303,6 +306,42 @@ export function UsagePage() {
     )
       return;
 
+    if (
+      tv.enabled &&
+      event.target instanceof HTMLElement &&
+      !event.target.closest(
+        "input,textarea,[contenteditable=true],[role=menu],[role=listbox],[role=dialog]:not([data-app-modal])",
+      )
+    ) {
+      const keys = tvBindings(tv.shortcuts);
+      const key = tvKey(event);
+      if (key === keys.usage || key === keys.back) {
+        event.preventDefault();
+        event.stopPropagation();
+        modalActionsRef.current?.close();
+        return;
+      }
+      if (key === keys.left || key === keys.right) {
+        const i = METRIC_OPTIONS.findIndex((option) => option.value === metric);
+        const next =
+          METRIC_OPTIONS[
+            (i + (key === keys.right ? 1 : -1) + METRIC_OPTIONS.length) % METRIC_OPTIONS.length
+          ];
+        if (next) selectMetric(next.value);
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (key === keys.up || key === keys.down) {
+        const scroll = document.querySelector<HTMLElement>(
+          "[data-app-modal] [data-slot=scroll-area-viewport]",
+        );
+        scroll?.scrollBy({ top: (key === keys.down ? 1 : -1) * scroll.clientHeight * 0.65 });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     const command = resolveUsageShortcut(event, keybindings);
     if (command === "usage.open") {
       event.preventDefault();
@@ -534,7 +573,7 @@ export function UsagePage() {
   );
 
   return (
-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
+    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef} onDismiss={onDismiss}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}

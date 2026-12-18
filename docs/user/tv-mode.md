@@ -1,14 +1,79 @@
 # TV mode
 
-TV mode is a full-screen, game-styled layout for driving agents from across the room, on a large monitor or a TV. It is built for a wireless keyboard and mouse, or for a gamepad mapped to keys plus speech-to-text software that types for you. It works on web and desktop, locally or over a remote connection, and uses its own dark palette.
-
-TV mode covers working with active threads, starting threads, and watching usage. Everything else, such as settings and adding projects, stays in the normal layout.
+TV mode puts one conversation on screen with controls sized for a TV. It works in the web and desktop apps, locally or over a remote connection. You can use a keyboard and mouse or a controller mapped to keystrokes. Set up your projects, connections and favorite models in the normal layout first.
 
 ## Start and exit
 
-Open `/tv` on the device you want to use, or choose **Enter TV mode** in the command palette. TV mode is saved per device, so turning it on for the TV does not change your laptop.
+Choose **Enter TV mode** in the command palette to keep working in the current thread. Open `/tv` to start at the hub. Press `F` for full screen and `Z` to hide the frame and shortcuts around the conversation. You can still switch threads in focus mode.
 
-Press `Q` in the hub, or choose **Exit TV mode** in the command palette, to return to the normal layout.
+Press `Q` or choose **Exit TV mode** in the command palette to return to the normal layout. TV mode, display size, shortcut bindings and button labels are saved on this device.
+
+## Map a controller
+
+Map your controller to keyboard events. On macOS, you can copy the `t3code` entry from the [PadIO profile](./tv-mode-padio.json) into the `profiles` object in `~/.config/padio/config.json`. PadIO activates it whenever the T3 Code desktop app is in front, including in the normal layout. The profile leaves the sticks, stick clicks and Options button at their global settings. Menu opens PadIO help.
+
+| Xbox    | PlayStation   | Action                         | Key       |
+| ------- | ------------- | ------------------------------ | --------- |
+| LT      | L2            | Back or leave the prompt       | `Escape`  |
+| RT      | R2            | Confirm or send                | `Enter`   |
+| D-pad   | D-pad         | Navigate                       | Arrows    |
+| LB / RB | L1 / R1       | Previous / next thread         | `[` / `]` |
+| A       | Cross         | New thread                     | `N`       |
+| B       | Circle        | Focus the prompt for dictation | `I`       |
+| X       | Square        | Threads                        | `Space`   |
+| Y       | Triangle      | Actions                        | `X`       |
+| Hold Y  | Hold Triangle | Toggle focus mode              | `Z`       |
+
+When the prompt has focus, press the left trigger before using a letter shortcut. The right trigger sends the prompt with the default send key.
+
+Press `K` to edit shortcuts. Choose an action, press `Enter`, then press the replacement key or chord. Assigning a key already in use swaps the two assignments. Press the right arrow on an action to edit its displayed button label. For example, enter `LT` beside **Back** and `RT` beside **Select** to match the PadIO profile. Clear the label to show the key again. **Reset** restores all default bindings and labels.
+
+Use a function key such as `F13` or a modifier chord for a shortcut that needs to work while typing. Pick one your operating system and browser pass through to the app.
+
+## Switch threads
+
+Press `Space` to see active threads across projects. The list starts with requests, newly awake threads and work in progress. Use left and right to filter the list, up and down to move, then `Enter` to open a thread. Press `Space` again or `Escape` to dismiss the list without moving. From Active, one step left shows settled threads and two steps left shows snoozed threads.
+
+| Key       | Action                                                                   |
+| --------- | ------------------------------------------------------------------------ |
+| `[` / `]` | Cycle through active threads in creation order                           |
+| `W`       | Cycle through threads waiting for you or newly awake                     |
+| `R`       | Jump to the latest outstanding notification, even after its banner fades |
+| `A`       | Focus an answer or approval. Use the arrows and confirm with `Enter`     |
+| `B`       | Return to the hub                                                        |
+
+In the hub, use left and right or the wheel to rotate the cards. Use up and down to change groups. Press `G` to switch between grouping by status and by project. Click a card to select it and click it again to open it.
+
+## Start a thread and dictate
+
+Press `N`. Choose a connected machine with left and right, select a project with up and down, then press `Enter`. The selected machine takes precedence over automatic load balancing. The model picker opens next. Press `Escape` to keep the default.
+
+- Press `T` to change machines on a draft when the machine picker is available. Existing threads stay on their original machine.
+- Press `M` for models. The picker starts with available favorites when the provider allows it. Move left to browse providers and right to choose reasoning effort. Use `E` to go directly to effort on supported models.
+- Press `I` to put the cursor at the end of the prompt. Start your dictation app, review the text it inserts and use the normal send key. Press `Escape` to leave the prompt without sending. If you bind **Prompt** to a function key or modifier chord, press it again to leave the prompt.
+
+## Review files
+
+Scroll to the message using up and down or the wheel. Press `Tab` to list tables, images, PDFs, audio and video in the visible conversation. Choose an item with up and down, then press `Enter`. You can also click a supported file link directly.
+
+Use left and right to change items, up and down to scroll, and `+` or `-` to zoom documents, images and tables. Press `Enter` to play or pause media. Press `F` to fill the screen with the preview. In an expanded preview, left and right pan wide content or skip ten seconds through media. Press `Escape` to back out one level or `Tab` to return directly to the conversation. Some external PDF hosts only allow opening the original link.
+
+## Review work and usage
+
+Press `X` for the available actions. These defaults work outside text fields.
+
+| Key       | Action                                                                              |
+| --------- | ----------------------------------------------------------------------------------- |
+| `D`       | Toggle the diff. Move between files with left and right and scroll with up and down |
+| `C`       | Open Git actions to commit, push or create a pull request                           |
+| `V`       | Review pull requests and access merge separately                                    |
+| `L`       | Pick a snooze time or unsnooze the thread                                           |
+| `S`       | Settle or reopen the thread                                                         |
+| `P`       | Pin or unpin the thread                                                             |
+| `U`       | Open or close Usage. Move between metrics with left and right                       |
+| `Shift+U` | Hide or show the active model and its available limits in the top right             |
+| `H`       | Hide or show shortcut hints                                                         |
+| `+` / `-` | Adjust the interface size                                                           |
 
 ## Load TV mode in the desktop app
 
@@ -17,53 +82,3 @@ Build the web app from the TV mode branch using the instructions in [Custom fron
 In the desktop app, choose **View → Use Custom Frontend…**, select the fork's `apps/web/dist` folder, and choose **Trust and Use**. TV mode is enabled by default when this build is loaded as a custom frontend. If you exit TV mode, the app remembers that choice. You can re-enter it from the command palette.
 
 Choose **View → Restore Bundled Frontend** to switch back to the desktop app's original frontend.
-
-Click the gauge in the top right or press `Shift+U` outside a text field to hide or show usage limits in the hub and in threads. TV mode remembers your choice on this device. You can still open the full Usage page with `U` in the hub.
-
-## The hub
-
-The hub shows one ring of thread cards at a time. Rings are stacked: by project to begin with, or by status (Pinned, Waiting on you, Failed, Working, Idle) after you press `G`. Threads waiting on you come first, and the project with the most urgent thread is shown first. The top left corner names the current ring and the ones above and below it. Your remaining subscription limits are in the top right corner.
-
-| Key       | In the hub                                       |
-| --------- | ------------------------------------------------ |
-| `←` `→`   | Move between threads                             |
-| `↑` `↓`   | Move to the ring above or below                  |
-| `Enter`   | Open the thread                                  |
-| `G`       | Switch between grouping by project and by status |
-| `N`       | Start a thread                                   |
-| `P`       | Pin or unpin the thread                          |
-| `S`       | Settle the thread                                |
-| `U`       | Open Usage                                       |
-| `H`       | Show or hide the key hints                       |
-| `+` / `-` | Make everything larger or smaller                |
-| `F`       | Toggle full screen                               |
-| `Q`       | Exit TV mode                                     |
-
-Press `N` from the hub or a thread. Use left and right to switch connected machines, up and down to choose a project, then `Enter` to open a draft. The model picker opens next. Choose a model or dismiss it to keep the default. The machine you selected takes precedence over automatic load balancing for this draft.
-
-Settling or unpinning shows an **Undo** notice. A settled thread leaves the hub; find it again in the normal layout.
-
-With a mouse, click a card to select it and click it again to open it. The scroll wheel moves between threads, and the names in the top left corner move between rings.
-
-## Switching and dictation
-
-Use `[` and `]` to cycle across projects in creation order, newest first. The list wraps and skips settled, snoozed and archived threads. Press `W` to cycle just through requests and approvals. The number beside **Waiting on you** counts those threads.
-
-Press `I` to focus the prompt at the end of the current text, then start dictation. Your speech-to-text app must type or paste into the focused field. TV mode never sends dictated text automatically. Press `Escape` to leave the field before using letter shortcuts.
-
-| Key      | In a thread                                                                      |
-| -------- | -------------------------------------------------------------------------------- |
-| `M`      | Open the model picker                                                            |
-| `A`      | Focus a pending answer or approval. Move with the arrows and choose with `Enter` |
-| `↑` `↓`  | Scroll the conversation                                                          |
-| `Tab`    | List tables, images, PDFs and videos in the visible part of the conversation     |
-| `D`      | Toggle the diff. Use left and right for files and up and down to scroll          |
-| `Escape` | Back out of the current view, then return to the hub                             |
-
-Scroll the conversation to the relevant message before opening the item list. Use up and down to pick an item, then `Enter` to preview it. Left and right switch items. Up and down scroll the preview. Press `Enter` to play or pause a video. `Escape` closes the preview, then the list. Workspace links use the connected machine’s file viewer. External links may open separately.
-
-## Using a gamepad
-
-Press `K` or click the keyboard icon. Choose an action, press `Enter`, then press the replacement key. Assigning an already used key swaps the two assignments. **Reset** restores the defaults on this device.
-
-Map your controller to keyboard events with a mapping app. Use arrows on the D-pad, `Enter` and `Escape` for confirm and back, and `[` and `]` on the shoulder buttons. For a button that works while typing, assign a function key such as `F13` in both TV mode and your mapper. Letters, digits, brackets and `Tab` only work outside text fields. The hub reserves `G H P S U F Q K`.

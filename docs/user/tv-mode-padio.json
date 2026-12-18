@@ -1,0 +1,22 @@
+{
+  "t3code": {
+    "apps": ["com.t3tools.t3code"],
+    "default_mode": "tv",
+    "modes": {
+      "tv": {
+        "LT": { "type": "keystroke", "key": "escape", "hold": { "type": "none" } },
+        "RT": { "type": "keystroke", "key": "return" },
+        "LB": { "type": "keystroke", "key": "[" },
+        "RB": { "type": "keystroke", "key": "]" },
+        "A": { "type": "keystroke", "key": "n" },
+        "B": { "type": "keystroke", "key": "i" },
+        "X": { "type": "keystroke", "key": "space" },
+        "Y": { "type": "keystroke", "key": "x", "hold": { "type": "keystroke", "key": "z" } },
+        "dpad_up": { "type": "keystroke", "key": "up" },
+        "dpad_down": { "type": "keystroke", "key": "down" },
+        "dpad_left": { "type": "keystroke", "key": "left" },
+        "dpad_right": { "type": "keystroke", "key": "right" }
+      }
+    }
+  }
+}

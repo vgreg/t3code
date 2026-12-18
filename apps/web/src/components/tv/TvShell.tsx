@@ -1,4 +1,18 @@
-import { KeyboardIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import {
+  GitBranchIcon,
+  CpuIcon,
+  ClockIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  LayersIcon,
+  PlusIcon,
+  EllipsisIcon,
+  GaugeIcon,
+  BellIcon,
+  Gamepad2Icon,
+} from "lucide-react";
 import { T, msg, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import {
@@ -14,8 +28,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { useEnvironmentScope } from "../../state/session";
+import { useUiStateStore } from "../../uiStateStore";
+import { TvSwitcher, statusLabels } from "./TvSwitcher";
+import { TvActions, TvSnooze } from "./TvActions";
+import { useTvNotice } from "./useTvNotice";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -23,7 +44,7 @@ import { useThreadActions } from "../../hooks/useThreadActions";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { registerCommands } from "../../shortcuts/dispatcher";
-import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useProjects, usePaletteThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import {
@@ -48,14 +69,15 @@ import {
   stepTvIndex,
   TV_NEW_THREAD_TILE,
   tvArrivals,
-  tvRingSlot,
+  visibleTvSlots,
   tvThreadProjectKey,
   tvThreadStatus,
   tvThreadTileKey,
   type TvHubGroup,
-  type TvThreadStatus,
+  tvQueues,
 } from "./tvHub.logic";
-import { collectTvItems, TvItemBody, TvItemRail, type TvItem } from "./TvItems";
+import { TvItemBody, TvItemRail } from "./TvItems";
+import { useTvPreview, findScrollable, TvPreviewControls } from "./TvPreview";
 import { TvUsageHud } from "./TvUsageHud";
 import { TvWindow } from "./TvWindow";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
@@ -67,12 +89,28 @@ import {
   tvLabels,
   tvKey,
   tvKeys,
+  tvBindings,
+  tvLegend,
+  tvNavigation,
   focusTvAnswer,
   type TvAction,
   type TvChatControls,
 } from "./tvControls";
 import "./tv.css";
 
+const dockIcons: Partial<Record<TvAction, typeof LayersIcon>> = {
+  previous: ChevronLeftIcon,
+  next: ChevronRightIcon,
+  keys: Gamepad2Icon,
+  fullscreen: MaximizeIcon,
+  focus: MaximizeIcon,
+  threads: LayersIcon,
+  newThread: PlusIcon,
+  actions: EllipsisIcon,
+};
+const iconOnly = new Set<TvAction>(["previous", "next", "keys", "fullscreen", "focus"]);
+
+const translatedKeys = new WeakSet<KeyboardEvent>();
 const TV_HUB_PATH = "/tv";
 const RING_RADIUS_VW = 62;
 // Far enough that the rings above and below the current one sit off screen.
@@ -81,15 +119,11 @@ const WHEEL_STEP_MS = 180;
 const OPEN_LAYER_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
-const STATUS_LABEL: Record<TvThreadStatus, string> = {
-  approval: msg("Needs approval"),
-  input: msg("Asks you"),
-  failed: msg("Failed"),
-  working: msg("Working"),
-  idle: msg("Idle"),
-};
-
+const TvUsage = lazy(async () => ({ default: (await import("../usage/UsagePage")).UsagePage }));
+const TvSourceControl = lazy(() => import("./TvSourceControl"));
+type TvDialog = "usage" | "launch" | "keys" | "threads" | "actions" | "snooze" | "git" | "merge";
 interface HubState {
+  readonly travel?: number;
   readonly groupKey: string | null;
   /** The focused tile of each ring, so returning to one lands where it was left. */
   readonly focus: Readonly<Record<string, string>>;
@@ -108,24 +142,6 @@ interface SeenThreads {
   readonly keys: ReadonlyArray<string> | null;
   /** Threads that appeared since the last change; their cards play an arrival. */
   readonly fresh: ReadonlyArray<string>;
-}
-
-interface RailState {
-  readonly forKey: string;
-  readonly items: ReadonlyArray<TvItem>;
-  readonly index: number;
-  readonly open: boolean;
-}
-
-function findScrollable(root: HTMLElement): HTMLElement | null {
-  for (const element of root.querySelectorAll<HTMLElement>(
-    '[data-tv="item-scroll"], .overflow-auto, .overflow-y-auto, [data-slot="scroll-area-viewport"], .file-preview-virtualizer',
-  )) {
-    if (element.scrollHeight <= element.clientHeight + 1) continue;
-    const overflow = getComputedStyle(element).overflowY;
-    if (overflow === "auto" || overflow === "scroll") return element;
-  }
-  return null;
 }
 
 function pageTitle(
@@ -153,33 +169,42 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const routeTarget = useThreadRouteTarget();
   const handleNewThread = useNewThreadHandler();
-  const { hints = true, grouping: storedGrouping, shortcuts } = useTvMode();
-  const keys = { ...tvKeys, ...shortcuts };
-  const [dialog, setDialog] = useState<"launch" | "keys" | null>(null);
+  const {
+    hints = true,
+    grouping: storedGrouping,
+    shortcuts,
+    legends,
+    usageVisible = true,
+  } = useTvMode();
+  const keys = tvBindings(shortcuts);
+  const legend = (action: TvAction) => tvLegend(keys, legends, action);
+  const [zen, setZen] = useState(false);
+  const [popup, setPopup] = useState<{ name: TvDialog; target: string | null } | null>(null);
   const chat = useRef<TvChatControls | null>(null);
   const [pickModel, setPickModel] = useState<string | null>(null);
   const file = useRef<((delta: number) => void) | null>(null);
   const draft = useComposerDraftStore((state) =>
     routeTarget?.kind === "draft" ? state.getDraftSession(routeTarget.draftId) : null,
   );
-  const { pinThread, unpinThread, settleThread } = useThreadActions();
-  const shells = useVisibleThreadShells();
+  const { pinThread, unpinThread, settleThread, unsettleThread, snoozeThread, unsnoozeThread } =
+    useThreadActions();
+  const shells = usePaletteThreadShells();
   const projects = useProjects();
-  const nowIso = useNowMinute();
+  const nowIso = `${useNowMinute()}:00.000Z`;
   const nowMs = Date.parse(nowIso);
   const [hubState, setHubState] = useState<HubState>({ groupKey: null, focus: {} });
   const [seen, setSeen] = useState<SeenThreads>({ signature: null, keys: null, fresh: [] });
   const [fx, setFx] = useState<CardFx | null>(null);
   const [swap, setSwap] = useState<{ count: number; direction: "next" | "prev" } | null>(null);
-  const [rail, setRail] = useState<RailState | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
-  const itemRef = useRef<HTMLDivElement>(null);
   const wheelAt = useRef(0);
-  // A thread refocuses its composer when it opens. After a swap the user is still browsing,
-  // so that focus is declined until they press another key or click.
-  const browsing = useRef(false);
+  // Thread navigation and closing app popups both try to focus the editor. Only an
+  // explicit prompt action or a pointer in the chat should start typing in TV mode.
+  const browsing = useRef(true);
 
   const threads = selectTvThreads(shells, nowIso);
+  const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const queues = tvQueues(shells, threads, nowIso, visits);
   const projectHub = buildTvHub(
     sortScopedProjectsForSidebar(
       projects.filter((project) => project.archivedAt == null),
@@ -190,7 +215,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   );
   const statusHub = buildTvStatusHub(threads, resolve);
   // With no live thread there is no status ring to show, so the projects stay up.
-  const grouping = storedGrouping === "status" && statusHub.length > 0 ? "status" : "project";
+  const grouping = storedGrouping !== "project" && statusHub.length > 0 ? "status" : "project";
   const hub = grouping === "status" ? statusHub : projectHub;
   const projectByKey = new Map(
     projects.map((entry) => [
@@ -211,8 +236,8 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     fx === null ? null : (threads.find((thread) => tvThreadTileKey(thread) === fx.key) ?? null);
   if (
     fx !== null &&
-    fx.sent &&
-    (fxThread === null || (fxThread.pinnedAt !== null) === (fx.action === "pin"))
+    (fxThread === null ||
+      (fx.sent && fx.action !== "settle" && (fxThread.pinnedAt !== null) === (fx.action === "pin")))
   ) {
     setFx(null);
   }
@@ -224,10 +249,13 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       ? null
       : (shells.find((thread) => tvThreadTileKey(thread) === routeThreadKey) ?? null);
 
+  const notice = useTvNotice(queues, routeThreadKey);
   // Settings and Usage open as the app's own dialogs, so the hub stays in view behind them.
   const ringInFront = onHub || isAppModalPage(pathname);
-  const activeRail = !onHub && rail !== null && rail.forKey === routeThreadKey ? rail : null;
-  const activeItem = activeRail?.items[activeRail.index] ?? null;
+  const { activeRail, activeItem, itemRef, itemKey, closeItems, openLink, pickItem } = useTvPreview(
+    routeThreadKey,
+    pageRef,
+  );
   const routeProject = routeThread
     ? projectOf(routeThread)
     : draft
@@ -267,9 +295,28 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   const focusOf = (entry: TvHubGroup) => resolveTvFocus(entry.tiles, hubState.focus[entry.key]);
   const focusIndex = group === null ? 0 : focusOf(group);
   const threadAt = (entry: TvHubGroup, index: number) =>
-    entry.threads.find((thread) => tvThreadTileKey(thread) === entry.tiles[index]) ?? null;
+    entry.threads[index - (entry.ref ? 1 : 0)] ?? null;
   const focusedThread = group === null ? null : threadAt(group, focusIndex);
   // A new thread starts in the ring's project, or in the focused thread's on a status ring.
+  const selected = onHub ? focusedThread : routeThread;
+  const selectedKey = selected ? tvThreadTileKey(selected) : null;
+  const dialog = popup?.name ?? null;
+  const setDialog = (name: TvDialog | null) =>
+    setPopup(name ? { name, target: selectedKey } : null);
+  // A status change can move a different card under an open menu.
+  if (
+    popup &&
+    popup.target !== selectedKey &&
+    (dialog === "snooze" || dialog === "actions" || dialog === "git" || dialog === "merge")
+  )
+    setPopup(null);
+  if (fx && !fx.sent && selectedKey !== fx.key) setFx(null);
+  const canOperate = useEnvironmentScope(
+    selected?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const settled = !!selected && queues.settled.includes(selected);
+  const snoozed = !!selected && queues.snoozed.includes(selected);
   const startRef =
     group?.ref ??
     (focusedThread === null
@@ -280,12 +327,17 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     if (seen.fresh.length > 0) setSeen({ ...seen, fresh: [] });
   };
   const moveFocus = (delta: number) => {
-    const tile = tiles[stepTvIndex(focusIndex, delta, tiles.length)];
-    if (group === null || tile === undefined) return;
+    const tile = tiles[(focusIndex + delta + tiles.length) % tiles.length];
+    if (group === null || tile === undefined || tiles.length < 2 || (fx && !fx.sent)) return;
     settleArrivals();
-    setHubState({ ...hubState, focus: { ...hubState.focus, [group.key]: tile } });
+    setHubState({
+      ...hubState,
+      travel: (hubState.travel ?? 0) + delta,
+      focus: { ...hubState.focus, [group.key]: tile },
+    });
   };
   const moveGroup = (delta: number) => {
+    if (fx && !fx.sent) return;
     const next = hub[stepTvIndex(groupIndex, delta, hub.length)];
     if (next === undefined || next.key === group?.key) return;
     settleArrivals();
@@ -323,7 +375,11 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     else {
       setFx({ ...fx, sent: true });
       if (neighbor !== undefined) {
-        setHubState({ ...hubState, focus: { ...hubState.focus, [group.key]: neighbor } });
+        setHubState({
+          ...hubState,
+          travel: (hubState.travel ?? 0) + (tiles[focusIndex + 1] ? 1 : -1),
+          focus: { ...hubState.focus, [group.key]: neighbor },
+        });
       }
     }
     const result = await (fx.action === "settle"
@@ -348,11 +404,15 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       }),
     );
   };
-  const openThread = (thread: EnvironmentThreadShell) =>
+  const openThread = (thread: EnvironmentThreadShell) => {
+    browsing.current = true;
+    setDialog(null);
+    closeItems();
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams({ environmentId: thread.environmentId, threadId: thread.id }),
     });
+  };
   const startThread = () => {
     setDialog("launch");
   };
@@ -366,12 +426,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       b.createdAt.localeCompare(a.createdAt) ||
       tvThreadTileKey(a).localeCompare(tvThreadTileKey(b)),
   );
-  const waiting = ordered.filter(
-    (thread) =>
-      thread.hasPendingApprovals ||
-      thread.hasPendingUserInput ||
-      thread.pendingSubagentRequest != null,
-  );
+  const waiting = [...queues.waiting, ...queues.woke];
   const swapThread = (delta: 1 | -1, queue = ordered) => {
     if (!queue.length) return;
     const current = queue.findIndex((thread) => tvThreadTileKey(thread) === routeThreadKey);
@@ -388,7 +443,6 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       if (queue === waiting) focusTvAnswer(pageRef.current, 1);
       return;
     }
-    setRail(null);
     setSwap({ count: (swap?.count ?? 0) + 1, direction: delta === 1 ? "next" : "prev" });
     browsing.current = true;
     openThread(next);
@@ -396,133 +450,168 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   const toHub = () => void navigate({ to: TV_HUB_PATH });
   const exitTvMode = () => {
     setTvModeEnabled(false);
-    void navigate({ to: "/" });
+    if (onHub) void navigate({ to: "/" });
   };
 
-  // Tab lists what is on screen; Enter pops the picked item out into its own window.
-  const itemKey = (key: string): boolean => {
-    if (key === "Tab") {
-      const items =
-        activeRail !== null || pageRef.current === null
-          ? []
-          : collectTvItems(pageRef.current, resolve);
-      if (!activeRail && items.length === 0)
-        toastManager.add({ type: "info", title: resolve(msg("No linked items available.")) });
-      setRail(
-        items.length > 0 && routeThreadKey !== null
-          ? { forKey: routeThreadKey, items, index: 0, open: false }
-          : null,
+  const mutate = async (action: "settle" | "snooze" | "pin", until?: string) => {
+    if (!selected || !canOperate) return;
+    const ref = scopeThreadRef(selected.environmentId, selected.id);
+    const result = await (action === "pin"
+      ? selected.pinnedAt
+        ? unpinThread(ref)
+        : pinThread(ref)
+      : action === "settle"
+        ? settled
+          ? unsettleThread(ref)
+          : settleThread(ref)
+        : until
+          ? snoozeThread(ref, until)
+          : unsnoozeThread(ref));
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: error instanceof Error ? error.message : gt`An error occurred.`,
+        }),
       );
-      return true;
-    }
-    if (activeRail === null) return false;
-    const step = (delta: number) =>
-      setRail({
-        ...activeRail,
-        index: stepTvIndex(activeRail.index, delta, activeRail.items.length),
-      });
-    switch (key) {
-      case "Escape":
-        setRail(activeRail.open ? { ...activeRail, open: false } : null);
-        return true;
-      case "Enter":
-        if (activeRail.open) {
-          const external = itemRef.current?.querySelector<HTMLAnchorElement>("[data-tv-external]");
-          if (external) {
-            external.click();
-            return true;
-          }
-          const video = itemRef.current?.querySelector("video");
-          if (video) {
-            if (video.paused) void video.play().catch(() => undefined);
-            else video.pause();
-          } else setRail({ ...activeRail, open: false });
-          return true;
-        }
-        setRail({ ...activeRail, open: true });
-        return true;
-      case "ArrowUp":
-      case "ArrowDown": {
-        const delta = key === "ArrowDown" ? 1 : -1;
-        if (!activeRail.open) step(delta);
-        else {
-          const scroller = itemRef.current === null ? null : findScrollable(itemRef.current);
-          scroller?.scrollBy({ top: delta * scroller.clientHeight * 0.8, behavior: "smooth" });
-        }
-        return true;
-      }
-      case "ArrowLeft":
-      case "ArrowRight":
-        if (!activeRail.open) return false;
-        step(key === "ArrowRight" ? 1 : -1);
-        return true;
-      default:
-        return false;
     }
   };
-
-  const hubKey = (key: string): boolean => {
-    switch (key) {
-      case "ArrowLeft":
-        moveFocus(-1);
-        return true;
-      case "ArrowRight":
-        moveFocus(1);
-        return true;
-      case "ArrowUp":
-        moveGroup(-1);
-        return true;
-      case "ArrowDown":
-        moveGroup(1);
-        return true;
-      case "Enter":
-        openTile(focusIndex);
-        return true;
-      case "g":
-      case "G":
-        switchGrouping();
-        return true;
-      case "p":
-      case "P":
-        startFx("pin");
-        return true;
-      case "s":
-      case "S":
-        startFx("settle");
-        return true;
-
-      case "u":
-      case "U":
-        void navigate({ to: "/usage" });
-        return true;
-      case "h":
-      case "H":
-        toggleTvHints();
-        return true;
-      case "+":
-      case "=":
-        stepTvScale(1);
-        return true;
-      case "-":
-      case "_":
-        stepTvScale(-1);
-        return true;
-      case "f":
-      case "F":
-        toggleFullscreen();
-        return true;
-      case "q":
-      case "Q":
-        exitTvMode();
-        return true;
+  const available = (id: TvAction) => {
+    switch (id) {
+      case "previous":
+      case "next":
+        return threads.length > 0;
+      case "waiting":
+        return waiting.length > 0;
+      case "notification":
+        return !!notice.thread;
+      case "grouping":
+        return onHub && statusHub.length > 0;
+      case "hub":
+      case "focus":
+      case "model":
+      case "prompt":
+      case "effort":
+        return !!routeTarget;
+      case "host":
+        return routeTarget?.kind === "draft";
+      case "items":
+      case "diff":
+        return !!routeThread;
+      case "git":
+      case "merge":
+        return !!routeThread && !!routeProject;
+      case "answer":
+        return !!routeThread && queues.waiting.includes(routeThread);
+      case "pin":
+      case "settle":
+        return !!selected && canOperate;
+      case "snooze":
+        return !!selected && canOperate && (snoozed || canSnooze(selected, { now: nowIso }));
       default:
-        return false;
+        return true;
     }
   };
-
+  const label = (id: TvAction) => {
+    if (id === "snooze" && snoozed) return gt`Unsnooze`;
+    if (id === "settle" && settled) return gt`Unsettle`;
+    if (id === "pin" && selected?.pinnedAt) return gt`Unpin`;
+    if (id === "focus" && zen) return gt`Exit focus mode`;
+    if (id === "hints" && hints) return gt`Hide shortcuts`;
+    if (id === "gauges") return usageVisible ? gt`Hide usage limits` : gt`Show usage limits`;
+    if (id === "grouping")
+      return grouping === "project" ? gt`Group by status` : gt`Group by project`;
+    return resolve(tvLabels[id]);
+  };
+  const menu: TvAction[] = [
+    "answer",
+    "notification",
+    "waiting",
+    "threads",
+    "newThread",
+    "host",
+    "model",
+    "effort",
+    "diff",
+    "git",
+    "merge",
+    "snooze",
+    "settle",
+    "pin",
+    "items",
+    "prompt",
+    "usage",
+    "focus",
+    "fullscreen",
+    "grouping",
+    "hub",
+    "larger",
+    "smaller",
+    "gauges",
+    "hints",
+    "keys",
+    "exit",
+  ];
   const runAction = (action: TvAction) => {
-    browsing.current = false;
+    if (!available(action)) return;
+    if (action !== "prompt") browsing.current = action !== "answer";
     switch (action) {
+      case "threads":
+      case "actions":
+      case "keys":
+      case "git":
+      case "merge":
+        setDialog(action);
+        break;
+      case "notification":
+        if (notice.thread) openThread(notice.thread);
+        break;
+      case "snooze":
+        if (snoozed) void mutate("snooze");
+        else setDialog("snooze");
+        break;
+      case "settle":
+      case "pin":
+        if (onHub) startFx(action);
+        else void mutate(action);
+        break;
+      case "usage":
+        setDialog("usage");
+        break;
+      case "gauges":
+        toggleTvUsage();
+        break;
+      case "effort":
+        chat.current?.effort();
+        break;
+      case "host":
+        chat.current?.host();
+        break;
+      case "focus":
+        setZen(!zen);
+        break;
+      case "hub":
+        toHub();
+        break;
+      case "grouping":
+        switchGrouping();
+        break;
+      case "hints":
+        toggleTvHints();
+        break;
+      case "larger":
+        stepTvScale(1);
+        break;
+      case "smaller":
+        stepTvScale(-1);
+        break;
+      case "fullscreen":
+        toggleFullscreen();
+        break;
+      case "exit":
+        exitTvMode();
+        break;
       case "previous":
         swapThread(-1);
         break;
@@ -536,7 +625,17 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         startThread();
         break;
       case "prompt":
-        chat.current?.prompt();
+        if (
+          !browsing.current &&
+          isEditableFocused() &&
+          document.activeElement instanceof HTMLElement
+        ) {
+          browsing.current = true;
+          document.activeElement.blur();
+        } else {
+          browsing.current = false;
+          chat.current?.prompt();
+        }
         break;
       case "model":
         chat.current?.model();
@@ -566,59 +665,112 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     }
   };
   const onCaptureKeyDown = useEffectEvent((event: KeyboardEvent): boolean => {
+    if (event.isComposing || event.keyCode === 229 || isCommandPaletteOpen()) return false;
     const editable = isEditableFocused(event.target);
-    if (editable && event.key !== "Escape" && !/^F\d+$/.test(event.key)) return false;
-    if (
-      event.isComposing ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.altKey ||
-      dialog ||
-      isAppModalPage(pathname) ||
-      isModelPickerOpen() ||
-      isCommandPaletteOpen() ||
-      document.querySelector(OPEN_LAYER_SELECTOR)
-    )
-      return false;
     const key = tvKey(event);
-    const action = tvActions.find((id) => keys[id] === key);
+    const translated = translatedKeys.has(event);
+    if (!key || dialog === "usage" || isAppModalPage(pathname)) return false;
+    const action = translated
+      ? tvNavigation.find((id) => tvKeys[id] === key)
+      : (tvActions.find((id) => keys[id] === key) ??
+        (key === "Shift++" && keys.larger === "=" ? "larger" : undefined));
     const consume = () => {
       event.preventDefault();
       event.stopPropagation();
       return true;
     };
-    if (!onHub && editable && event.key === "Escape") {
-      const active = document.activeElement;
-      if (!event.repeat && active instanceof HTMLElement) setTimeout(() => active.blur(), 0);
+    const nav = tvNavigation.find((id) => id === action);
+    const logical = nav ? tvKeys[nav] : event.key;
+    const globalKey = event.ctrlKey || event.metaKey || event.altKey || /^F\d+$/.test(event.key);
+    const editor =
+      event.target instanceof HTMLElement &&
+      event.target.closest('[data-testid="composer-editor"]');
+    if (editable && !(editor && browsing.current) && !globalKey && event.key !== "Escape")
       return false;
-    }
-    if (editable && !key) return false;
-    if (activeRail) {
-      if (action === "items") itemKey("Tab");
-      else if (event.key !== "Tab" && !itemKey(event.key)) return false;
+    if (event.repeat && (action === "back" || action === "confirm" || event.key === "Escape"))
+      return consume();
+    const picker = isModelPickerOpen();
+    const layer = document.querySelector(OPEN_LAYER_SELECTOR);
+    if (
+      nav &&
+      !translated &&
+      logical !== key &&
+      event.target instanceof HTMLElement &&
+      (dialog || picker || layer || (!onHub && !activeRail && nav === "confirm"))
+    ) {
+      if (nav === "confirm" && event.target instanceof HTMLButtonElement) event.target.click();
+      else {
+        const mapped = new KeyboardEvent("keydown", {
+          key: logical,
+          code: logical,
+          bubbles: true,
+          cancelable: true,
+          repeat: event.repeat,
+          view: window,
+        });
+        translatedKeys.add(mapped);
+        event.target.dispatchEvent(mapped);
+      }
       return consume();
     }
-    if (action && (!onHub || ["previous", "next", "waiting", "newThread"].includes(action))) {
+    if (dialog) {
+      if (
+        (action === dialog || (action === "newThread" && dialog === "launch")) &&
+        !isEditableFocused() &&
+        !document.querySelector(
+          '[role="alertdialog"],[role="menu"],[role="dialog"]:not([data-tv-dialog])',
+        )
+      ) {
+        if (!event.repeat) setDialog(null);
+        return consume();
+      }
+      return false;
+    }
+    if (picker || layer) return false;
+    if (editable && logical === "Escape") {
+      browsing.current = true;
+      const active = document.activeElement;
+      if (!event.repeat && active instanceof HTMLElement) active.blur();
+      return consume();
+    }
+    if (activeRail) {
+      if (event.repeat && action && !nav) return consume();
+      if (action === "items") itemKey("Tab");
+      else if (action === "larger" || action === "smaller" || action === "fullscreen")
+        itemKey(action);
+      else if (!itemKey(logical)) return false;
+      return consume();
+    }
+    if (action && !nav) {
       if (!event.repeat) runAction(action);
       return consume();
     }
-    browsing.current = false;
-    if (event.shiftKey && event.key.toLowerCase() === "u") {
-      if (!event.repeat) toggleTvUsage();
+    if (!nav && (event.shiftKey || globalKey)) return false;
+    if (onHub) {
+      if (logical === "ArrowLeft" || logical === "ArrowRight")
+        moveFocus(logical === "ArrowLeft" ? -1 : 1);
+      else if (logical === "ArrowUp" || logical === "ArrowDown")
+        moveGroup(logical === "ArrowUp" ? -1 : 1);
+      else if (logical === "Enter") {
+        if (!event.repeat) openTile(focusIndex);
+      } else return false;
       return consume();
     }
-    if (event.key.toLowerCase() === "k") {
-      setDialog("keys");
+    if (logical === "Escape" && zen && !chat.current?.diffOpen) {
+      if (!event.repeat) setZen(false);
       return consume();
     }
-    if (onHub) return hubKey(event.key) ? consume() : false;
-    if (event.key === "Escape" && chat.current?.diffOpen) {
+    if (logical === "Escape" && chat.current?.diffOpen) {
       chat.current.diff();
       return consume();
     }
-    if (event.shiftKey || !event.key.startsWith("Arrow")) return false;
-    const delta = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
-    const vertical = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (logical === "Escape") {
+      if (!event.repeat) toHub();
+      return consume();
+    }
+    if (!logical.startsWith("Arrow")) return false;
+    const delta = logical === "ArrowDown" || logical === "ArrowRight" ? 1 : -1;
+    const vertical = logical === "ArrowDown" || logical === "ArrowUp";
     const root = pageRef.current;
     if (document.activeElement?.hasAttribute("data-tv-answer") && focusTvAnswer(root, delta))
       return consume();
@@ -639,26 +791,26 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     }
     return false;
   });
-  // Escape returns to the hub only when nothing else used it.
-  const onObservedKeyDown = useEffectEvent((event: KeyboardEvent, consumed: boolean) => {
-    if (dialog || consumed || onHub || event.key !== "Escape" || event.repeat || event.isComposing)
-      return;
-    if (isEditableFocused() || isAppModalPage(pathname)) return;
-    if (document.querySelector(OPEN_LAYER_SELECTOR) !== null) return;
-    event.preventDefault();
-    toHub();
-  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers TV key handling with the shortcut dispatcher
   useEffect(() => {
-    const disposers = [
-      registerCommands({}, { capture: true, onKeyDown: (event) => onCaptureKeyDown(event) }),
-      registerCommands({}, { observe: (event, consumed) => onObservedKeyDown(event, consumed) }),
-    ];
-    return () => {
-      for (const dispose of disposers) dispose();
-    };
+    return registerCommands({}, { capture: true, onKeyDown: (event) => onCaptureKeyDown(event) });
   }, []);
 
+  const immersive = zen && !!routeTarget && !activeRail;
+  const dock: TvAction[] = onHub
+    ? ["threads", "waiting", "newThread", "grouping", "fullscreen", "actions", "keys"]
+    : [
+        "threads",
+        "previous",
+        "next",
+        "answer",
+        "prompt",
+        "model",
+        "items",
+        "newThread",
+        "actions",
+        "focus",
+      ];
   const title = pageTitle(pathname, routeTarget, routeThread, resolve);
   // In a thread the corner names its project; on the hub it names the ring.
   const groupProject = group?.ref ? (projectByKey.get(group.key) ?? null) : null;
@@ -666,15 +818,31 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     startRef === null ? null : (projectByKey.get(scopedProjectKey(startRef)) ?? null);
   const whereProject = onHub ? groupProject : (routeProject ?? startProject);
   const whereTitle = onHub ? (group?.title ?? "T3 Code") : (whereProject?.title ?? "T3 Code");
-  const position =
-    group === null
-      ? null
-      : `${grouping === "status" ? "Status" : "Project"} ${groupIndex + 1} of ${hub.length}`;
+  const position = group === null ? null : `${groupIndex + 1} / ${hub.length}`;
   const above = hub[groupIndex - 1];
   const below = hub[groupIndex + 1];
 
   return (
-    <div data-tv="stage" data-hints={hints ? "" : undefined}>
+    <div
+      data-tv="stage"
+      data-zen={immersive ? "" : undefined}
+      data-hub={onHub ? "" : undefined}
+      data-expanded={activeRail?.expanded ? "" : undefined}
+      onWheel={(event) => {
+        if (
+          !onHub ||
+          dialog ||
+          event.ctrlKey ||
+          (event.target instanceof Element && event.target.closest('[data-tv="dock"]'))
+        )
+          return;
+        const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+        if (Math.abs(delta) < 20 || event.timeStamp - wheelAt.current < WHEEL_STEP_MS) return;
+        wheelAt.current = event.timeStamp;
+        moveFocus(delta > 0 ? 1 : -1);
+      }}
+      data-hints={hints ? "" : undefined}
+    >
       <div data-tv="hud" data-edge="top">
         {onHub ? (
           <div data-tv="where">
@@ -690,9 +858,9 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               <button type="button" data-tv="where-step" onClick={() => moveGroup(1)}>
                 ▼ <ProjectName project={projectByKey.get(below.key) ?? null} title={below.title} />
               </button>
-            ) : (
+            ) : hub.length > 1 ? (
               <span>{position}</span>
-            )}
+            ) : null}
           </div>
         ) : (
           <button type="button" data-tv="where" onClick={toHub} aria-label={gt`Back to the hub`}>
@@ -702,9 +870,40 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
             <span>{routeThread?.branch ?? gt`Back to the hub`}</span>
           </button>
         )}
-        <TvUsageHud />
+        {routeTarget && (routeThread || draft) ? (
+          <TvUsageHud
+            thread={routeThread}
+            target={routeTarget?.kind === "draft" ? routeTarget.draftId : routeTarget.threadRef}
+            environmentId={(routeThread ?? draft)!.environmentId}
+            now={nowMs}
+            onOpen={() => runAction("usage")}
+            legend={hints ? legend("usage") : ""}
+          />
+        ) : (
+          <button
+            type="button"
+            className="flex items-center gap-2 text-sm"
+            onClick={() => runAction("usage")}
+          >
+            {hints && <Kbd>{legend("usage")}</Kbd>}
+            <GaugeIcon className="size-5" />
+            {gt`Usage`}
+          </button>
+        )}
       </div>
 
+      {notice.visible && notice.thread && !activeRail && (
+        <button type="button" data-tv="notice" onClick={() => runAction("notification")}>
+          <BellIcon className="size-5 shrink-0" />
+          <span role="status" className="truncate">
+            {queues.woke.includes(notice.thread)
+              ? gt`Woke up`
+              : resolve(statusLabels[tvThreadStatus(notice.thread)])}{" "}
+            · {notice.thread.title}
+          </span>
+          <Kbd>{legend("notification")}</Kbd>
+        </button>
+      )}
       <div
         data-tv="ring"
         data-tv-move=""
@@ -714,13 +913,6 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
             ? `translateZ(${-RING_RADIUS_VW}vw)`
             : `translateZ(${-RING_RADIUS_VW - 60}vw) translateY(-10vw)`,
           opacity: ringInFront ? 1 : 0.12,
-        }}
-        onWheel={(event) => {
-          const delta =
-            Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-          if (Math.abs(delta) < 20 || event.timeStamp - wheelAt.current < WHEEL_STEP_MS) return;
-          wheelAt.current = event.timeStamp;
-          moveFocus(delta > 0 ? 1 : -1);
         }}
       >
         {/* Every ring is stacked in one column; only the current one and its neighbours mount. */}
@@ -737,19 +929,18 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               inert={offset !== 0}
               style={{ transform: `translateY(${offset * RING_ROW_GAP_VW}vw)` }}
             >
-              {entry.tiles.map((tile, index) => {
-                const slot = tvRingSlot(index - rowFocus);
-                if (slot === null) return null;
+              {visibleTvSlots(entry.tiles, rowFocus, hubState.travel ?? 0).map((slot) => {
+                const { tile, index } = slot;
                 const thread = threadAt(entry, index);
                 const focused = offset === 0 && index === rowFocus;
                 const cardFx = fx?.key === tile ? fx.kind : undefined;
                 return (
                   <div
-                    key={tile}
+                    key={slot.key}
                     data-tv="slot"
                     data-tv-move=""
                     style={{
-                      transform: `rotateY(${slot.angle}deg) translateZ(${RING_RADIUS_VW}vw)`,
+                      transform: `rotateY(${slot.angle}deg) translateZ(${RING_RADIUS_VW}vw) rotateY(${-slot.angle * 0.68}deg)`,
                       opacity: slot.opacity,
                     }}
                   >
@@ -760,7 +951,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                       data-fx={cardFx}
                       data-arrived={seen.fresh.includes(tile) ? "" : undefined}
                       tabIndex={focused ? 0 : -1}
-                      onClick={() => (focused ? openTile(index) : moveFocus(index - rowFocus))}
+                      onClick={() => (focused ? openTile(index) : moveFocus(slot.distance))}
                       onAnimationEnd={(event) => {
                         if (cardFx !== undefined && event.animationName.startsWith("tv-fx-")) {
                           void finishFx();
@@ -777,7 +968,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                               />
                             </span>
                             <span data-tv="pip" data-status={tvThreadStatus(thread)}>
-                              {resolve(STATUS_LABEL[tvThreadStatus(thread)])}
+                              {resolve(statusLabels[tvThreadStatus(thread)])}
                             </span>
                             <span data-tv="card-title">{thread.title}</span>
                             <span data-tv="card-meta">
@@ -786,9 +977,20 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                                   <T>Pinned</T>
                                 </b>
                               )}
-                              {thread.branch ? <span>{thread.branch}</span> : null}
-                              <span>{thread.modelSelection.model}</span>
-                              <span>{formatRelativeTimeLabel(thread.updatedAt, nowMs)}</span>
+                              {thread.branch ? (
+                                <span>
+                                  <GitBranchIcon />
+                                  {thread.branch}
+                                </span>
+                              ) : null}
+                              <span>
+                                <CpuIcon />
+                                {thread.modelSelection.model}
+                              </span>
+                              <span>
+                                <ClockIcon />
+                                {formatRelativeTimeLabel(thread.updatedAt, nowMs)}
+                              </span>
                             </span>
                           </>
                         ) : (
@@ -819,18 +1021,40 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         })}
       </div>
 
+      {onHub && (
+        <div data-tv="position">
+          {group && tiles.length > 1 ? (
+            <>
+              <button type="button" onClick={() => moveFocus(-1)}>
+                <ChevronLeftIcon aria-label={label("previous")} />
+              </button>
+              <span>
+                {focusIndex + 1} / {tiles.length}
+              </span>
+              <button type="button" onClick={() => moveFocus(1)}>
+                <ChevronRightIcon aria-label={label("next")} />
+              </button>
+            </>
+          ) : !group ? (
+            <button type="button" onClick={startThread}>{gt`New thread`}</button>
+          ) : null}
+        </div>
+      )}
       <div
         ref={pageRef}
         data-tv="page"
         data-tv-move=""
         inert={onHub || activeRail?.open === true}
-        onPointerDownCapture={() => {
-          browsing.current = false;
+        onClickCapture={openLink}
+        onPointerDownCapture={(event) => {
+          browsing.current = !(
+            event.target instanceof Element && event.target.closest('[data-slot="composer-shell"]')
+          );
         }}
         onFocusCapture={(event) => {
           const target = event.target;
           // Deferred: blurring inside the focus event re-enters the editor mid-render.
-          if (browsing.current && isEditableFocused(target))
+          if (browsing.current && target.closest('[data-testid="composer-editor"]'))
             setTimeout(() => {
               if (browsing.current && target === document.activeElement) target.blur();
             }, 0);
@@ -848,14 +1072,10 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         }
       >
         <TvWindow title={title}>
-          <TvControls value={{ chat, file, pickModel, setPickModel }}>{children}</TvControls>
+          <TvControls value={{ chat, file, pickModel, setPickModel, zen }}>{children}</TvControls>
         </TvWindow>
         {activeRail !== null && !activeRail.open ? (
-          <TvItemRail
-            items={activeRail.items}
-            index={activeRail.index}
-            onPick={(index) => setRail({ ...activeRail, index, open: true })}
-          />
+          <TvItemRail items={activeRail.items} index={activeRail.index} onPick={pickItem} />
         ) : null}
       </div>
 
@@ -877,12 +1097,22 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         {activeItem === null ? null : (
           <TvWindow title={activeItem.label}>
             {activeRail?.open ? (
-              <TvItemBody key={activeItem.key} item={activeItem} thread={itemThread} />
+              <TvItemBody
+                key={activeItem.key}
+                item={activeItem}
+                thread={itemThread}
+                zoom={activeRail.zoom ?? 1}
+              />
             ) : null}
           </TvWindow>
         )}
       </div>
 
+      {dialog === "usage" && (
+        <Suspense fallback={null}>
+          <TvUsage onDismiss={() => setDialog(null)} />
+        </Suspense>
+      )}
       {dialog === "launch" && (
         <TvLauncher
           projects={projects.filter((p) => p.archivedAt == null)}
@@ -892,7 +1122,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
           onClose={() => setDialog(null)}
           onStart={(ref) => {
             setDialog(null);
-            browsing.current = false;
+            browsing.current = true;
             void handleNewThread(ref, { environmentSelection: "manual" }).then((opened) =>
               setPickModel(opened?.draftId ?? null),
             );
@@ -900,77 +1130,116 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         />
       )}
       {dialog === "keys" && <TvBindings keys={keys} onClose={() => setDialog(null)} />}
+      {dialog === "threads" && (
+        <TvSwitcher
+          queues={queues}
+          current={routeThreadKey}
+          projectOf={projectOf}
+          now={nowMs}
+          onPick={openThread}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "actions" && (
+        <TvActions
+          actions={menu.filter(available)}
+          legend={legend}
+          label={label}
+          onClose={() => setDialog(null)}
+          run={(id) => {
+            setDialog(null);
+            runAction(id);
+          }}
+        />
+      )}
+      {dialog === "snooze" && selected && (
+        <TvSnooze
+          environmentId={selected.environmentId}
+          onClose={() => setDialog(null)}
+          onPick={(until) => {
+            setDialog(null);
+            void mutate("snooze", until);
+          }}
+        />
+      )}
+      {(dialog === "git" || dialog === "merge") && routeThread && routeProject && (
+        <Suspense fallback={null}>
+          <TvSourceControl
+            thread={routeThread}
+            project={routeProject}
+            merge={dialog === "merge"}
+            onClose={() => setDialog(null)}
+          />
+        </Suspense>
+      )}
+      {activeRail?.expanded && (
+        <button
+          type="button"
+          data-tv="restore"
+          data-kind={activeItem?.kind}
+          onClick={() => itemKey("fullscreen")}
+          aria-label={gt`Back`}
+        >
+          <MinimizeIcon className="size-4" />
+          {legend("fullscreen")}
+        </button>
+      )}
+      {immersive && (
+        <button
+          type="button"
+          data-tv="restore"
+          aria-label={label("focus")}
+          onClick={() => setZen(false)}
+        >
+          <MinimizeIcon className="size-4" />
+          {legend("focus")}
+        </button>
+      )}
       <div data-tv="hud" data-edge="bottom">
         <div data-tv="dock">
           {activeRail ? (
-            <>
-              <button type="button" onClick={() => itemKey("Escape")}>
-                <Kbd>Esc</Kbd>
-                {gt`Back`}
-              </button>
-              <button
-                type="button"
-                onClick={() => itemKey(activeRail.open ? "ArrowLeft" : "ArrowUp")}
-              >
-                {activeRail.open ? "←" : "↑"}
-              </button>
-              <button type="button" onClick={() => itemKey("Enter")}>
-                <Kbd>Enter</Kbd>
-                {activeRail.index + 1} / {activeRail.items.length}
-              </button>
-              <button
-                type="button"
-                onClick={() => itemKey(activeRail.open ? "ArrowRight" : "ArrowDown")}
-              >
-                {activeRail.open ? "→" : "↓"}
-              </button>
-            </>
+            <TvPreviewControls activeRail={activeRail} itemKey={itemKey} legend={legend} />
           ) : (
-            <>
-              {tvActions.map((action) => {
-                if (onHub && !["previous", "next", "waiting", "newThread"].includes(action))
-                  return null;
-                if (!routeThread && ["answer", "items", "diff"].includes(action)) return null;
-                if (
-                  action === "answer" &&
-                  !routeThread?.hasPendingApprovals &&
-                  !routeThread?.hasPendingUserInput &&
-                  !routeThread?.pendingSubagentRequest
-                )
-                  return null;
-                return (
-                  <button
-                    type="button"
-                    key={action}
-                    data-action={action}
-                    disabled={
-                      action === "waiting"
-                        ? !waiting.length
-                        : (action === "next" || action === "previous") && !threads.length
-                    }
-                    onClick={() => runAction(action)}
-                  >
-                    {hints && <Kbd>{keys[action]}</Kbd>}
-                    {action === "previous" ? (
-                      <ChevronLeftIcon aria-label={resolve(tvLabels[action])} />
-                    ) : action === "next" ? (
-                      <ChevronRightIcon aria-label={resolve(tvLabels[action])} />
-                    ) : (
-                      resolve(tvLabels[action])
-                    )}
-                    {action === "waiting" && <b>{waiting.length}</b>}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setDialog("keys")}
-                aria-label={gt`Keyboard shortcuts`}
-              >
-                <Kbd>K</Kbd>
-                <KeyboardIcon />
-              </button>
-            </>
+            dock.filter(available).map((id) => {
+              const Icon = dockIcons[id];
+              return (
+                <button
+                  type="button"
+                  key={id}
+                  data-action={id}
+                  aria-label={id === "prompt" ? undefined : label(id)}
+                  onMouseDown={(event) => {
+                    if (id === "prompt") event.preventDefault();
+                  }}
+                  onClick={() => runAction(id)}
+                >
+                  {id === "prompt" ? (
+                    <>
+                      <span data-tv="start-prompt">
+                        {hints && <Kbd>{legend(id)}</Kbd>}
+                        {label(id)}
+                      </span>
+                      <span data-tv="leave-prompt">
+                        {hints && <Kbd>{legend("back")}</Kbd>}
+                        {label("back")}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {hints && <Kbd>{legend(id)}</Kbd>}
+                      {Icon && <Icon />}
+                      {!iconOnly.has(id) && label(id)}
+                    </>
+                  )}
+                  {id === "waiting" && <b>{waiting.length}</b>}
+                  {id === "threads" && !onHub && waiting.length > 0 && (
+                    <b className="rounded-full bg-warning px-1.5 text-background">
+                      {waiting.length}
+                    </b>
+                  )}
+                </button>
+              );
+            })
           )}
         </div>
       </div>

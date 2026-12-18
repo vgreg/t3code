@@ -2120,7 +2120,8 @@ function OpenCommandPaletteDialog(props: {
         if (pathname === "/tv") await navigate({ to: "/" });
         return;
       }
-      await navigate({ to: "/tv" });
+      if (paletteRouteTarget) setTvModeEnabled(true);
+      else await navigate({ to: "/tv" });
     },
   });
 

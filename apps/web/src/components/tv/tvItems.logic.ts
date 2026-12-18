@@ -1,4 +1,4 @@
-export type TvItemKind = "table" | "image" | "video" | "pdf";
+export type TvItemKind = "table" | "image" | "video" | "audio" | "pdf";
 
 const PDF_HREF = /\.pdf(?:[?#:].*)?$/i;
 
@@ -10,10 +10,11 @@ export function isTvPdfHref(href: string | null): href is string {
 export function labelTvItems(
   items: ReadonlyArray<{ readonly kind: TvItemKind; readonly name: string | null }>,
 ): string[] {
-  const counts: Record<TvItemKind, number> = { table: 0, image: 0, video: 0, pdf: 0 };
+  const counts: Record<TvItemKind, number> = { table: 0, image: 0, video: 0, audio: 0, pdf: 0 };
   return items.map(({ kind, name }) => {
     counts[kind] += 1;
     const trimmed = name?.trim() ?? "";
+    if (kind === "audio") return trimmed || `♫ ${counts.audio}`;
     if (kind === "video") return trimmed || `▶ ${counts.video}`;
     if (kind === "pdf") return trimmed === "" ? `PDF ${counts.pdf}` : trimmed;
     const numbered = `${kind === "table" ? "Table" : "Image"} ${counts[kind]}`;

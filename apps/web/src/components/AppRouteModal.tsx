@@ -29,10 +29,12 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 export function AppRouteModal({
   label,
   actionsRef,
+  onDismiss,
   children,
 }: {
   label: string;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
+  onDismiss?: (() => void) | undefined;
   children: ReactNode;
 }) {
   const closeAppModal = useCloseAppModal();
@@ -108,7 +110,7 @@ export function AppRouteModal({
         setOpen(false);
       }}
       onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) void closeAppModal();
+        if (!nextOpen) void (onDismiss ?? closeAppModal)();
       }}
     >
       <DialogPrimitive.Portal>

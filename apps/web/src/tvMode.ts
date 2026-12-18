@@ -11,6 +11,7 @@ const TvModeStateSchema = Schema.Struct({
   enabled: Schema.Boolean,
   scale: Schema.Finite,
   hints: Schema.optional(Schema.Boolean),
+  legends: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   shortcuts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   usageVisible: Schema.optional(Schema.Boolean),
   grouping: Schema.optional(Schema.Literals(["project", "status"])),
@@ -76,6 +77,9 @@ export function useTvMode(): TvModeState {
 
 export function setTvModeEnabled(enabled: boolean) {
   const current = currentState();
+  if (!enabled && document.fullscreenElement === document.documentElement) {
+    void document.exitFullscreen().catch(() => undefined);
+  }
   if (current.enabled !== enabled) setState({ ...current, enabled });
 }
 
@@ -99,14 +103,17 @@ export function toggleTvUsage() {
 
 export function toggleTvGrouping() {
   const current = currentState();
-  setState({ ...current, grouping: current.grouping === "status" ? "project" : "status" });
+  setState({ ...current, grouping: current.grouping === "project" ? "status" : "project" });
 }
 
 export function toggleFullscreen() {
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void document.documentElement.requestFullscreen().catch(() => undefined);
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  else void document.documentElement.requestFullscreen?.().catch(() => undefined);
 }
 
-export function setTvShortcuts(shortcuts: Readonly<Record<string, string>>) {
-  setState({ ...currentState(), shortcuts });
+export function setTvShortcuts(
+  shortcuts: Readonly<Record<string, string>>,
+  legends = currentState().legends,
+) {
+  setState({ ...currentState(), shortcuts, legends });
 }

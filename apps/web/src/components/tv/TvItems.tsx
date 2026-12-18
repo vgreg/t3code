@@ -2,6 +2,7 @@ import { T, Var, msg, useGT } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import {
+  isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   isWorkspaceVideoPreviewPath,
 } from "@t3tools/shared/filePreview";
@@ -35,7 +36,7 @@ export function collectTvItems(root: ParentNode, resolve: MessageResolver): TvIt
     element: HTMLElement;
   }> = [];
   for (const element of root.querySelectorAll<HTMLElement>(
-    ".chat-markdown table, img, video, .chat-markdown a[href]",
+    ".chat-markdown table, img, video, audio, .chat-markdown a[href]",
   )) {
     if (element.closest('[contenteditable="true"]')) continue;
     if (element instanceof HTMLTableElement) {
@@ -56,19 +57,23 @@ export function collectTvItems(root: ParentNode, resolve: MessageResolver): TvIt
         detail: `${element.naturalWidth} × ${element.naturalHeight}`,
         element,
       });
+    } else if (element instanceof HTMLAudioElement) {
+      found.push({ kind: "audio", name: element.title, detail: "♫", element });
     } else if (element instanceof HTMLVideoElement) {
       found.push({ kind: "video", name: element.title, detail: "▶", element });
     } else {
       const href = element.getAttribute("href");
-      if (!href || element.querySelector("img,video")) continue;
+      if (!href || element.querySelector("img,video,audio")) continue;
       const path = href.split(/[?#]/)[0] ?? "";
       const kind = isTvPdfHref(href)
         ? "pdf"
-        : isWorkspaceVideoPreviewPath(path)
-          ? "video"
-          : isWorkspaceImagePreviewPath(path)
-            ? "image"
-            : null;
+        : isWorkspaceAudioPreviewPath(path)
+          ? "audio"
+          : isWorkspaceVideoPreviewPath(path)
+            ? "video"
+            : isWorkspaceImagePreviewPath(path)
+              ? "image"
+              : null;
       if (kind)
         found.push({ kind, name: element.textContent, detail: kind.toUpperCase(), element });
     }
@@ -128,95 +133,64 @@ export interface TvItemThread {
   readonly workspaceRoot: string;
 }
 
-/** One item at reading size. Tables are copied from the timeline so they keep its rendering. */
 export function TvItemBody({
   item,
   thread,
+  zoom,
 }: {
   readonly item: TvItem;
   readonly thread: TvItemThread | null;
+  readonly zoom: number;
 }) {
-  if (item.element instanceof HTMLVideoElement) {
-    return (
-      <video
-        className="min-h-0 flex-1"
-        controls
-        playsInline
-        src={item.element.currentSrc || item.element.src}
-      />
-    );
-  }
-  if (item.kind === "image" && item.element instanceof HTMLImageElement) {
-    return (
-      <div data-tv="item-scroll">
-        <img data-tv="item-image" src={item.element.currentSrc} alt={item.element.alt} />
-      </div>
-    );
-  }
-  if (item.kind === "table") {
+  if (item.kind === "table")
     return (
       <div
         data-tv="item-scroll"
         className="chat-markdown"
-        ref={(node) => {
-          node?.replaceChildren(item.element.cloneNode(true));
-        }}
+        style={{ fontSize: `${zoom}rem` }}
+        ref={(node) => node?.replaceChildren(item.element.cloneNode(true))}
       />
     );
-  }
-  if (
-    item.element instanceof HTMLAnchorElement &&
-    /^https?:\/\//i.test(item.element.getAttribute("href") ?? "")
-  ) {
-    if (item.kind === "image")
-      return (
-        <div data-tv="item-scroll">
-          <img
-            data-tv="item-image"
-            referrerPolicy="no-referrer"
-            src={item.element.href}
-            alt={item.label}
-          />
-        </div>
-      );
-    if (item.kind === "video")
-      return <video className="min-h-0 flex-1" playsInline controls src={item.element.href} />;
-    return (
-      <p data-tv="item-note">
-        <a data-tv-external="" href={item.element.href} target="_blank" rel="noreferrer">
+  const element = item.element;
+  const inline = element instanceof HTMLMediaElement || element instanceof HTMLImageElement;
+  const external =
+    element instanceof HTMLAnchorElement &&
+    /^https?:\/\//i.test(element.getAttribute("href") ?? "");
+  const src = inline ? element.currentSrc || element.src : external ? element.href : null;
+  const meta =
+    thread === null || src
+      ? null
+      : resolveMarkdownFileLinkMeta(element.getAttribute("href") ?? undefined, thread.cwd);
+  const source = src ? { src } : thread && meta ? { thread, absolutePath: meta.filePath } : null;
+  return (
+    <>
+      {external && item.kind === "pdf" && (
+        <a
+          className="self-end px-4 text-xs text-primary"
+          href={element.href}
+          target="_blank"
+          rel="noreferrer"
+        >
           {item.label} ↗
         </a>
-      </p>
-    );
-  }
-  const meta =
-    thread === null
-      ? null
-      : resolveMarkdownFileLinkMeta(item.element.getAttribute("href") ?? undefined, thread.cwd);
-  if (thread === null || meta === null) {
-    return (
-      <p data-tv="item-note">
-        <T>No preview for this file</T>
-      </p>
-    );
-  }
-  return (
-    <Suspense
-      fallback={
-        <p data-tv="item-note">
-          <T>
-            Opening <Var>{item.label}</Var>…
-          </T>
-        </p>
-      }
-    >
-      <TvFileItem
-        environmentId={thread.environmentId}
-        threadRef={thread.threadRef}
-        absolutePath={meta.targetPath}
-        workspaceRoot={thread.workspaceRoot}
-        title={item.label}
-      />
-    </Suspense>
+      )}
+      <Suspense
+        fallback={
+          <p data-tv="item-note">
+            <T>
+              Opening <Var>{item.label}</Var>…
+            </T>
+          </p>
+        }
+      >
+        {source ? (
+          <TvFileItem source={source} item={item} zoom={zoom} />
+        ) : (
+          <p data-tv="item-note">
+            <T>No preview for this file</T>
+          </p>
+        )}
+      </Suspense>
+    </>
   );
 }

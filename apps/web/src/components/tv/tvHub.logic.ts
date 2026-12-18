@@ -10,7 +10,12 @@ import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import {
+  effectiveSnoozed,
+  threadWokeAt,
+  isThreadWokeUnseen,
+} from "@t3tools/client-runtime/state/thread-settled";
 
 export type TvThreadStatus = "approval" | "input" | "failed" | "working" | "idle";
 
@@ -23,9 +28,15 @@ const STATUS_RANK: Record<TvThreadStatus, number> = {
 };
 
 export function tvThreadStatus(thread: EnvironmentThreadShell): TvThreadStatus {
-  if (thread.hasPendingApprovals) return "approval";
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest != null) return "input";
-  if (threadRuntimeIsActive(thread.runtime)) return "working";
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") return "approval";
+  if (
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest != null ||
+    (thread.pendingGuestMessageCount ?? 0) > 0 ||
+    thread.hasActionableProposedPlan
+  )
+    return "input";
+  if (threadRuntimeIsActive(thread.runtime) || thread.remoteWorking) return "working";
   if (thread.runtime?.lastError != null || thread.latestRun?.status === "failed") return "failed";
   return "idle";
 }
@@ -183,6 +194,26 @@ export function tvRingSlot(offset: number): { angle: number; opacity: number } |
   return opacity === undefined ? null : { angle: offset * RING_STEP_DEGREES, opacity };
 }
 
+/** Render at most five cards. An unwrapped position lets a card that changes
+ * sides re-enter at the edge without animating across the focused card. */
+export function visibleTvSlots(tiles: readonly string[], focus: number, travel: number) {
+  const count = tiles.length;
+  const visible = Math.min(count, RING_OPACITY.length * 2 - 1);
+  const first = count < 3 ? -focus : -Math.floor((visible - 1) / 2);
+  return Array.from({ length: visible }, (_, position) => {
+    const distance = first + position;
+    const index = (focus + distance + count) % count;
+    const tile = tiles[index]!;
+    return {
+      tile,
+      index,
+      distance,
+      key: count < 3 ? tile : `${travel + distance}:${tile}`,
+      ...tvRingSlot(distance)!,
+    };
+  });
+}
+
 const GAUGE_CELLS = 10;
 
 /** A limit window as lit cells; any quota left lights at least one. */
@@ -201,3 +232,51 @@ export function tvGauge(remainingPercent: number): {
     level: remainingPercent > 50 ? "ok" : remainingPercent > 20 ? "low" : "critical",
   };
 }
+
+export function tvQueues(
+  shells: readonly EnvironmentThreadShell[],
+  active: readonly EnvironmentThreadShell[],
+  now: string,
+  visits: Readonly<Record<string, string | undefined>>,
+) {
+  const waiting: EnvironmentThreadShell[] = [];
+  const woke: EnvironmentThreadShell[] = [];
+  const working: EnvironmentThreadShell[] = [];
+  const other: EnvironmentThreadShell[] = [];
+  for (const thread of active) {
+    const status = tvThreadStatus(thread);
+    if (status === "approval" || status === "input") waiting.push(thread);
+    else if (
+      isThreadWokeUnseen({
+        wokeAt: threadWokeAt(thread, { now }),
+        settled: false,
+        lastVisitedAt: resolveThreadLastVisitedAt(
+          thread.lastVisitedAt,
+          visits[tvThreadTileKey(thread)],
+        ),
+        latestRunCompletedAt: thread.latestRun?.completedAt ?? null,
+      })
+    )
+      woke.push(thread);
+    else if (status === "working") working.push(thread);
+    else other.push(thread);
+  }
+  const snoozed: EnvironmentThreadShell[] = [];
+  const settled: EnvironmentThreadShell[] = [];
+  for (const thread of shells) {
+    if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+    if (isSettled(thread)) settled.push(thread);
+    else if (effectiveSnoozed(thread, { now })) snoozed.push(thread);
+  }
+  snoozed.sort((a, b) => (a.snoozedUntil ?? "").localeCompare(b.snoozedUntil ?? ""));
+  settled.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return {
+    active: [...waiting, ...woke, ...working, ...other],
+    waiting,
+    woke,
+    working,
+    snoozed,
+    settled,
+  };
+}
+export type TvQueues = ReturnType<typeof tvQueues>;

@@ -2,6 +2,8 @@ import { createContext, type RefObject } from "react";
 import { msg } from "gt-react";
 
 export const tvKeys = {
+  threads: "Space",
+  actions: "X",
   previous: "[",
   next: "]",
   waiting: "W",
@@ -11,10 +13,37 @@ export const tvKeys = {
   answer: "A",
   items: "Tab",
   diff: "D",
+  host: "T",
+  effort: "E",
+  focus: "Z",
+  notification: "R",
+  usage: "U",
+  gauges: "Shift+U",
+  snooze: "L",
+  settle: "S",
+  pin: "P",
+  git: "C",
+  merge: "V",
+  hub: "B",
+  grouping: "G",
+  fullscreen: "F",
+  larger: "=",
+  smaller: "-",
+  hints: "H",
+  keys: "K",
+  exit: "Q",
+  confirm: "Enter",
+  back: "Escape",
+  up: "ArrowUp",
+  down: "ArrowDown",
+  left: "ArrowLeft",
+  right: "ArrowRight",
 };
 export type TvAction = keyof typeof tvKeys;
 export const tvActions = Object.keys(tvKeys) as TvAction[];
 export const tvLabels = {
+  threads: msg("Threads"),
+  actions: msg("Actions"),
   previous: msg("Thread: Previous"),
   next: msg("Thread: Next"),
   waiting: msg("Waiting on you"),
@@ -24,24 +53,95 @@ export const tvLabels = {
   answer: msg("Asks you"),
   items: msg("On screen"),
   diff: msg("Diff"),
+  host: msg("Machine"),
+  effort: msg("Reasoning effort"),
+  focus: msg("Focus mode"),
+  notification: msg("Latest notification"),
+  usage: msg("Usage"),
+  gauges: msg("Usage limits"),
+  snooze: msg("Snooze"),
+  settle: msg("Settle"),
+  pin: msg("Pin"),
+  git: msg("Git actions"),
+  merge: msg("Pull requests"),
+  hub: msg("Back to the hub"),
+  grouping: msg("Group by"),
+  fullscreen: msg("Full screen"),
+  larger: msg("Zoom in"),
+  smaller: msg("Zoom out"),
+  hints: msg("Show shortcuts"),
+  keys: msg("Keyboard shortcuts"),
+  exit: msg("Exit TV mode"),
+  confirm: msg("Select"),
+  back: msg("Back"),
+  up: msg("Up"),
+  down: msg("Down"),
+  left: msg("Left"),
+  right: msg("Right"),
 };
+
+export const tvNavigation = ["confirm", "back", "up", "down", "left", "right"] as const;
 
 export function tvKey(
   event: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey">,
 ) {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
-  if (event.key === "Tab" || /^F([1-9]|1\d|2[0-4])$/.test(event.key)) return event.key;
-  const key = event.key.toUpperCase();
-  return /^[A-Z0-9[\]]$/.test(key) && !"GHPSUFQK".includes(key) ? key : null;
+  if (
+    ["Control", "Meta", "Alt", "Shift", "AltGraph", "Dead", "Unidentified", "Process"].includes(
+      event.key,
+    )
+  )
+    return null;
+  const key =
+    event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  return [
+    event.ctrlKey && "Ctrl",
+    event.altKey && "Alt",
+    event.shiftKey && "Shift",
+    event.metaKey && "Meta",
+    key,
+  ]
+    .filter(Boolean)
+    .join("+");
+}
+
+export function tvBindings(saved: Readonly<Record<string, string>> | undefined) {
+  const keys = { ...tvKeys };
+  // A shortcut saved before a new default was added still owns its key.
+  for (const action of tvActions) {
+    const key = saved?.[action];
+    if (!key || key === keys[action]) continue;
+    const other = tvActions.find((id) => keys[id] === key);
+    if (other) keys[other] = keys[action];
+    keys[action] = key;
+  }
+  return keys;
+}
+
+const symbols: Record<string, string> = {
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  Escape: "Esc",
+};
+export function tvLegend(
+  keys: typeof tvKeys,
+  legends: Readonly<Record<string, string>> | undefined,
+  action: TvAction,
+) {
+  return legends?.[action]?.trim() || symbols[keys[action]] || keys[action];
 }
 
 export interface TvChatControls {
   prompt: () => void;
   model: () => void;
+  host: () => void;
+  effort: () => void;
   diff: () => void;
   diffOpen: boolean;
 }
 export const TvControls = createContext<{
+  zen: boolean;
   pickModel: string | null;
   setPickModel: (id: string | null) => void;
   chat: RefObject<TvChatControls | null>;

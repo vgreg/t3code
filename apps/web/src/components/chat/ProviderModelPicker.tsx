@@ -17,6 +17,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { TvControls } from "../tv/tvControls";
+import { TvDialogHints } from "../tv/TvDialogHints";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -168,6 +170,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
+  const tv = useContext(TvControls) !== null && props.isComposerOwned;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -246,7 +249,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       return;
     }
     // The column renders the new model's levels on commit.
-    window.requestAnimationFrame(() => focusEffort("levels"));
+    window.requestAnimationFrame(() => {
+      if (!focusEffort(tv ? "any" : "levels") && tv && popupRef.current) setIsMenuOpen(false);
+    });
   };
 
   const shortcutLabel = props.keybindings
@@ -527,6 +532,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </div>
               </div>
               {props.footer}
+              {tv && <TvDialogHints modelPicker />}
             </div>
           </DockedPickerContext>
         ) : (
