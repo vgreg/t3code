@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -107,12 +108,15 @@ describe("buildTvHub", () => {
 
 describe("buildTvStatusHub", () => {
   it("makes one ring per state in use, with a pinned thread only in Pinned", () => {
-    const hub = buildTvStatusHub([
-      shell("asks", { hasPendingUserInput: true }),
-      shell("approve", { hasPendingApprovals: true }),
-      shell("busy", { runtime: running }),
-      shell("kept", { runtime: running, pinnedAt: NOW }),
-    ]);
+    const hub = buildTvStatusHub(
+      [
+        shell("asks", { hasPendingUserInput: true }),
+        shell("approve", { hasPendingApprovals: true }),
+        shell("busy", { runtime: running }),
+        shell("kept", { runtime: running, pinnedAt: NOW }),
+      ],
+      mSource,
+    );
     expect(hub.map((group) => [group.title, group.threads.map((thread) => thread.id)])).toEqual([
       ["Pinned", ["kept"]],
       ["Waiting on you", ["asks", "approve"]],

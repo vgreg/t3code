@@ -403,7 +403,9 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   const itemKey = (key: string): boolean => {
     if (key === "Tab") {
       const items =
-        activeRail !== null || pageRef.current === null ? [] : collectTvItems(pageRef.current);
+        activeRail !== null || pageRef.current === null
+          ? []
+          : collectTvItems(pageRef.current, resolve);
       if (!activeRail && items.length === 0)
         toastManager.add({ type: "info", title: resolve(msg("No linked items available.")) });
       setRail(

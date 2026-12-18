@@ -1,5 +1,5 @@
 import { T, Var, msg, useGT } from "gt-react";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import {
   isWorkspaceImagePreviewPath,
@@ -27,7 +27,7 @@ export interface TvItem {
  * The tables, images, videos and file links rendered in the open thread, in reading order. The timeline
  * only mounts rows near the viewport, so this is what is on screen, not the whole history.
  */
-export function collectTvItems(root: ParentNode): TvItem[] {
+export function collectTvItems(root: ParentNode, resolve: MessageResolver): TvItem[] {
   const found: Array<{
     kind: TvItemKind;
     name: string | null;
@@ -43,7 +43,7 @@ export function collectTvItems(root: ParentNode): TvItem[] {
       found.push({
         kind: "table",
         name: null,
-        detail: m(
+        detail: resolve(
           msg`${{ rows: Math.max(0, element.rows.length - 1) }} rows, ${{ columns }} columns`,
         ),
         element,

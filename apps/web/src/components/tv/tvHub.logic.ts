@@ -1,5 +1,5 @@
 import { msg } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   scopeProjectRef,
   scopedProjectKey,
@@ -142,7 +142,7 @@ function tvStatusGroupId(thread: EnvironmentThreadShell): (typeof STATUS_GROUPS)
 /** One ring per state, empty ones left out. A pinned thread is only in the Pinned ring. */
 export function buildTvStatusHub(
   threads: ReadonlyArray<EnvironmentThreadShell>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): TvHubGroup[] {
   return STATUS_GROUPS.map(({ id, title }) => {
     const members = threads.filter((thread) => tvStatusGroupId(thread) === id);
