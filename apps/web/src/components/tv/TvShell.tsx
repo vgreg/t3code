@@ -83,8 +83,6 @@ import {
 import { TvItemBody, TvItemRail } from "./TvItems";
 import { useTvPreview, findScrollable, TvPreviewControls } from "./TvPreview";
 import { TvUsageHud } from "./TvUsageHud";
-import { TvLandscape } from "./TvLandscape";
-import { TvSkyline } from "./TvSkyline";
 import { TvWindow } from "./TvWindow";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -695,8 +693,9 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     const editor =
       event.target instanceof HTMLElement &&
       event.target.closest('[data-testid="composer-editor"]');
-    if (editable && !(editor && browsing.current) && !globalKey && event.key !== "Escape")
-      return false;
+    // Closing a dialog can briefly restore composer focus before the deferred blur.
+    const editing = editable && !(editor && browsing.current);
+    if (editing && !globalKey && event.key !== "Escape") return false;
     if (event.repeat && (action === "back" || action === "confirm" || event.key === "Escape"))
       return consume();
     const picker = isModelPickerOpen();
@@ -737,7 +736,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       return false;
     }
     if (picker || layer) return false;
-    if (editable && logical === "Escape") {
+    if (editing && logical === "Escape") {
       browsing.current = true;
       const active = document.activeElement;
       if (!event.repeat && active instanceof HTMLElement) active.blur();
@@ -858,11 +857,9 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         <div
           data-tv="parallax"
           style={{
-            transform: `translate3d(${-3 * Math.sin(travel * 0.65)}vw, ${-2 * Math.sin(groupIndex * 0.7)}vh, 0)`,
+            transform: `translateX(${-3 * Math.sin(travel * 0.65)}vw)`,
           }}
-        >
-          <TvSkyline />
-        </div>
+        />
       </div>
       <div data-tv="street" aria-hidden="true">
         <div />
@@ -977,7 +974,9 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               {visibleTvSlots(entry.tiles, rowFocus, travel).map((slot) => {
                 const { tile, index } = slot;
                 const thread = threadAt(entry, index);
-                const machine = thread ? machines.get(thread.environmentId) : null;
+                const project = thread ? projectOf(thread) : entryProject;
+                const environmentId = thread?.environmentId ?? entry.ref?.environmentId;
+                const machine = environmentId ? machines.get(environmentId) : null;
                 const focused = offset === 0 && index === rowFocus;
                 const cardFx = fx?.key === tile ? fx.kind : undefined;
                 return (
@@ -1016,36 +1015,40 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                       }}
                     >
                       <TvWindow>
-                        {offset === 0 && (
-                          <TvLandscape id={thread ? tile : entry.key} active={ringInFront} />
-                        )}
+                        <span data-tv="card-project">
+                          {project && (
+                            <span data-tv="project-icon" className="dark">
+                              <ProjectFavicon project={project} className="size-full" />
+                            </span>
+                          )}
+                          <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <strong className="line-clamp-3 leading-tight font-semibold wrap-anywhere">
+                              {project?.title ?? (thread ? gt`Project` : entry.title)}
+                            </strong>
+                            {machine && (
+                              <span
+                                data-tv="machine"
+                                className="flex items-center gap-1.5 font-medium text-primary"
+                              >
+                                <MonitorIcon className="size-[1.1em] shrink-0" />
+                                <span className="truncate">{machine}</span>
+                              </span>
+                            )}
+                          </span>
+                        </span>
                         {thread ? (
                           <>
-                            <span data-tv="card-project">
-                              <ProjectName
-                                project={projectOf(thread)}
-                                title={projectOf(thread)?.title ?? gt`Project`}
-                              />
-                            </span>
                             <span data-tv="pip" data-status={tvThreadStatus(thread)}>
                               {resolve(statusLabels[tvThreadStatus(thread)])}
                             </span>
                             <span data-tv="card-heading">
                               <span data-tv="card-title">{thread.title}</span>
-                              <span data-tv="location">
-                                {machine && (
-                                  <span>
-                                    <MonitorIcon />
-                                    {machine}
-                                  </span>
-                                )}
-                                {thread.branch && (
-                                  <span>
-                                    <GitBranchIcon />
-                                    {thread.branch}
-                                  </span>
-                                )}
-                              </span>
+                              {thread.branch && (
+                                <span data-tv="location">
+                                  <GitBranchIcon />
+                                  {thread.branch}
+                                </span>
+                              )}
                             </span>
                             <span data-tv="card-meta">
                               {thread.pinnedAt === null ? null : (
@@ -1065,9 +1068,6 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                           </>
                         ) : (
                           <>
-                            <span data-tv="card-project">
-                              <ProjectName project={entryProject} title={entry.title} />
-                            </span>
                             <span data-tv="pip" data-status="new">
                               <T>New thread</T>
                             </span>

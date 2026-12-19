@@ -7,7 +7,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { snoozeWakeLabel } from "../Sidebar.snooze";
 import { useEnvironments } from "../../state/environments";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
-import { TvLandscape } from "./TvLandscape";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { tvThreadStatus, tvThreadTileKey, type TvQueues } from "./tvHub.logic";
 import { moveRow } from "./TvDialogs";
@@ -161,7 +161,11 @@ export function TvSwitcher({
                 aria-current={key === current}
                 onClick={() => onPick(thread)}
               >
-                <TvLandscape id={key} thumbnail />
+                {project && (
+                  <span data-tv="thumbnail" className="dark">
+                    <ProjectFavicon project={project} className="size-[2.4em]" defer />
+                  </span>
+                )}
                 <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
                   <strong className="truncate">{thread.title}</strong>
                   <small className="truncate">
