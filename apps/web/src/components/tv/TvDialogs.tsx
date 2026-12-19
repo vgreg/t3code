@@ -114,8 +114,12 @@ export function TvLauncher({
                     data-tv-row=""
                     onClick={() => onStart(scopeProjectRef(project.environmentId, project.id))}
                   >
-                    <strong>{project.title}</strong>
-                    <small className="truncate">{project.workspaceRoot}</small>
+                    <span className="flex min-w-0 flex-col gap-1 text-left">
+                      <strong className="truncate">{project.title}</strong>
+                      <small className="truncate" dir="rtl">
+                        <bdi>{project.workspaceRoot}</bdi>
+                      </small>
+                    </span>
                   </button>
                 ))}
               </div>

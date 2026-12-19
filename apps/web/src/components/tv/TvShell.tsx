@@ -8,7 +8,6 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   ChevronDownIcon,
-  OrbitIcon,
   MonitorIcon,
   LayersIcon,
   PlusIcon,
@@ -85,7 +84,7 @@ import { TvItemBody, TvItemRail } from "./TvItems";
 import { useTvPreview, findScrollable, TvPreviewControls } from "./TvPreview";
 import { TvUsageHud } from "./TvUsageHud";
 import { TvLandscape } from "./TvLandscape";
-import { TvSpace } from "./TvSpace";
+import { TvSkyline } from "./TvSkyline";
 import { TvWindow } from "./TvWindow";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -862,17 +861,17 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
             transform: `translate3d(${-3 * Math.sin(travel * 0.65)}vw, ${-2 * Math.sin(groupIndex * 0.7)}vh, 0)`,
           }}
         >
-          <TvSpace />
+          <TvSkyline />
         </div>
       </div>
-      <div data-tv="orbit" aria-hidden="true">
+      <div data-tv="street" aria-hidden="true">
         <div />
       </div>
       <div data-tv="hud" data-edge="top">
         {onHub ? (
           <div data-tv="where">
-            <OrbitIcon aria-hidden="true" />
             <button type="button" onClick={() => runAction("threads")}>
+              <span data-tv="signal" aria-hidden="true" />
               {label("threads")}
             </button>
             {group && (

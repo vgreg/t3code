@@ -114,7 +114,7 @@ export function TvSwitcher({
                     ? (node) => node?.scrollIntoView({ block: "nearest", inline: "nearest" })
                     : undefined
                 }
-                className="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium hover:bg-muted aria-selected:bg-primary aria-selected:text-primary-foreground"
+                className="flex shrink-0 items-center gap-2 rounded-xs px-3 py-2 text-sm font-semibold hover:bg-muted aria-selected:bg-(--tv-signal) aria-selected:text-primary-foreground"
                 onClick={() => select(index)}
               >
                 {m(label)}{" "}

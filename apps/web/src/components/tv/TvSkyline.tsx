@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { observeResize } from "../../lib/observeResize";
-import fragment from "./tvSpace.frag?raw";
+import fragment from "./tvSkyline.frag?raw";
 
 const vertex = `#version 300 es
 void main() {
@@ -8,8 +8,8 @@ void main() {
   gl_Position = vec4(p, 0., 1.);
 }`;
 
-// One oversized triangle casts a ray per pixel. Only a resize or context restore
-// needs another draw. The camera moves this distant layer in the compositor.
+// Only a resize or context restore needs another draw. The camera moves
+// this distant layer in the compositor.
 function sky(gl: WebGL2RenderingContext) {
   const program = gl.createProgram();
   if (!program) return null;
@@ -36,7 +36,7 @@ function sky(gl: WebGL2RenderingContext) {
   return program;
 }
 
-export function TvSpace() {
+export function TvSkyline() {
   const ref = useRef<HTMLCanvasElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- own the canvas, WebGL resources and resize/context subscriptions
   useEffect(() => {
@@ -77,5 +77,5 @@ export function TvSpace() {
       gl.deleteProgram(program);
     };
   }, []);
-  return <canvas ref={ref} data-tv="space" aria-hidden="true" />;
+  return <canvas ref={ref} data-tv="skyline" aria-hidden="true" />;
 }

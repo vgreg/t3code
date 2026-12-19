@@ -48,7 +48,9 @@ function applyToDocument(next: TvModeState) {
   const root = document.documentElement;
   if (next.enabled) {
     root.dataset.tvMode = "";
-    root.style.fontSize = `${next.scale * 100}%`;
+    // Keep the HUD and dialogs in proportion to the cards from 1080p through 4K.
+    const base = "clamp(100%, 16 * min(100vw / 1920, 100vh / 1080), 200%)";
+    root.style.fontSize = `calc(${next.scale} * ${base})`;
   } else {
     delete root.dataset.tvMode;
     root.style.removeProperty("font-size");

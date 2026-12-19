@@ -44,7 +44,7 @@ Press `Space` to see active threads across projects. The list starts with reques
 | `A`       | Focus an answer or approval. Use the arrows and confirm with `Enter`     |
 | `B`       | Return to the hub                                                        |
 
-In the hub, use left and right, the bumpers or the wheel to bring a card forward. Press `RT` or `Enter` to open it. From a conversation, `LT` or `Escape` returns to its card after closing any open panels and leaving the prompt or focus mode. Each thread keeps its landscape in the hub and the quick switcher.
+In the hub, use left and right, the bumpers or the wheel to bring a card forward. Press `RT` or `Enter` to open it. From a conversation, `LT` or `Escape` returns to its card after closing any open panels and leaving the prompt or focus mode. Each thread has the same skyline in the hub and the quick switcher.
 
 Use up and down to change groups. Press `G` to switch between grouping by status and by project. Click a card to select it and click it again to open it. The hub respects your system’s reduced motion preference.
 
