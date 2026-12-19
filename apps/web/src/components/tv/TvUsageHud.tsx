@@ -100,7 +100,7 @@ export function TvUsageHud({
         </span>
       )}
       <GaugeIcon className="size-5 text-primary" />
-      <kbd className="text-xs text-muted-foreground">{legend}</kbd>
+      {legend && <kbd className="text-xs text-muted-foreground">{legend}</kbd>}
     </button>
   );
 }

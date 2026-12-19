@@ -16,6 +16,7 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Kbd } from "../ui/kbd";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { tvActions, tvBindings, tvLegend, tvKey, tvLabels, type TvAction } from "./tvControls";
 
 import { TvDialogHints } from "./TvDialogHints";
@@ -114,8 +115,11 @@ export function TvLauncher({
                     data-tv-row=""
                     onClick={() => onStart(scopeProjectRef(project.environmentId, project.id))}
                   >
-                    <span className="flex min-w-0 flex-col gap-1 text-left">
-                      <strong className="truncate">{project.title}</strong>
+                    <span data-tv="thumbnail" className="dark">
+                      <ProjectFavicon project={project} className="size-[2.4em]" defer />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
+                      <strong className="truncate font-semibold">{project.title}</strong>
                       <small className="truncate" dir="rtl">
                         <bdi>{project.workspaceRoot}</bdi>
                       </small>

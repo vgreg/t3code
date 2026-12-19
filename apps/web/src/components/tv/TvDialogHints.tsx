@@ -3,14 +3,22 @@ import { useTvMode } from "../../tvMode";
 import { Kbd } from "../ui/kbd";
 import { tvBindings, tvLabels, tvLegend } from "./tvControls";
 
-export function TvDialogHints({ modelPicker = false }: { modelPicker?: boolean }) {
+export function TvDialogHints({
+  modelPicker = false,
+  canConfirm = true,
+}: {
+  modelPicker?: boolean;
+  canConfirm?: boolean;
+}) {
   const { hints = true, shortcuts, legends } = useTvMode();
   const resolve = useMessages();
   if (!hints) return null;
   const keys = tvBindings(shortcuts);
   const hintsToShow = modelPicker
     ? (["left", "right", "confirm", "back"] as const)
-    : (["confirm", "back"] as const);
+    : canConfirm
+      ? (["confirm", "back"] as const)
+      : (["back"] as const);
   return (
     <span
       data-tv="guide"

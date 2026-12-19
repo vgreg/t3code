@@ -11,7 +11,6 @@ import {
   MonitorIcon,
   LayersIcon,
   PlusIcon,
-  EllipsisIcon,
   GaugeIcon,
   BellIcon,
   Gamepad2Icon,
@@ -108,17 +107,12 @@ const dockIcons: Partial<Record<TvAction, typeof LayersIcon>> = {
   keys: Gamepad2Icon,
   fullscreen: MaximizeIcon,
   focus: MaximizeIcon,
-  threads: LayersIcon,
-  newThread: PlusIcon,
-  actions: EllipsisIcon,
 };
-const iconOnly = new Set<TvAction>(["previous", "next", "keys", "fullscreen", "focus"]);
 
 const translatedKeys = new WeakSet<KeyboardEvent>();
 const TV_HUB_PATH = "/tv";
 const RING_RADIUS_VW = 67;
-// Far enough that the rings above and below the current one sit off screen.
-const RING_ROW_GAP_VW = 72;
+const RING_ROW_SHIFT_VH = 8;
 const WHEEL_STEP_MS = 180;
 const OPEN_LAYER_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -530,35 +524,6 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       return grouping === "project" ? gt`Group by status` : gt`Group by project`;
     return resolve(tvLabels[id]);
   };
-  const menu: TvAction[] = [
-    "answer",
-    "notification",
-    "waiting",
-    "threads",
-    "newThread",
-    "host",
-    "model",
-    "effort",
-    "diff",
-    "git",
-    "merge",
-    "snooze",
-    "settle",
-    "pin",
-    "items",
-    "prompt",
-    "usage",
-    "focus",
-    "fullscreen",
-    "grouping",
-    "hub",
-    "larger",
-    "smaller",
-    "gauges",
-    "hints",
-    "keys",
-    "exit",
-  ];
   const runAction = (action: TvAction) => {
     if (!available(action)) return;
     if (action !== "prompt") browsing.current = action !== "answer";
@@ -868,7 +833,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         {onHub ? (
           <div data-tv="where">
             <button type="button" onClick={() => runAction("threads")}>
-              <span data-tv="signal" aria-hidden="true" />
+              <LayersIcon className="size-[1em]" />
               {label("threads")}
             </button>
             {group && (
@@ -943,7 +908,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               : resolve(statusLabels[tvThreadStatus(notice.thread)])}{" "}
             · {notice.thread.title}
           </span>
-          <Kbd>{legend("notification")}</Kbd>
+          {hints && <Kbd>{legend("notification")}</Kbd>}
         </button>
       )}
       <div
@@ -969,7 +934,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               data-tv="ring-row"
               data-tv-move=""
               inert={offset !== 0}
-              style={{ transform: `translateY(${offset * RING_ROW_GAP_VW}vw)` }}
+              style={{ transform: `translateY(${offset * RING_ROW_SHIFT_VH}vh)` }}
             >
               {visibleTvSlots(entry.tiles, rowFocus, travel).map((slot) => {
                 const { tile, index } = slot;
@@ -977,6 +942,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                 const project = thread ? projectOf(thread) : entryProject;
                 const environmentId = thread?.environmentId ?? entry.ref?.environmentId;
                 const machine = environmentId ? machines.get(environmentId) : null;
+                const status = thread ? tvThreadStatus(thread) : null;
                 const focused = offset === 0 && index === rowFocus;
                 const cardFx = fx?.key === tile ? fx.kind : undefined;
                 return (
@@ -984,10 +950,11 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                     key={slot.key}
                     data-tv="slot"
                     data-depth={Math.abs(slot.distance)}
+                    inert={slot.opacity === 0}
                     data-tv-move=""
                     style={{
-                      transform: `rotateY(${slot.angle}deg) translateZ(${RING_RADIUS_VW}vw) rotateY(${-slot.angle * 0.24}deg)`,
-                      opacity: slot.opacity,
+                      transform: `rotateY(${slot.angle}deg) translateZ(${RING_RADIUS_VW}vw) rotateY(${-slot.angle * 0.64}deg)`,
+                      opacity: offset === 0 ? slot.opacity : 0,
                     }}
                   >
                     <button
@@ -1004,8 +971,8 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                         if (!slotRect || !slotRect.width || !slotRect.height) return;
                         const x = (event.clientX - slotRect.left) / slotRect.width - 0.5;
                         const y = (event.clientY - slotRect.top) / slotRect.height - 0.5;
-                        card.style.setProperty("--tv-yaw", `${x * 8}deg`);
-                        card.style.setProperty("--tv-pitch", `${-y * 7}deg`);
+                        card.style.setProperty("--tv-yaw", `${x * 4}deg`);
+                        card.style.setProperty("--tv-pitch", `${-y * 4}deg`);
                       }}
                       onClick={() => (focused ? openTile(index) : moveFocus(slot.distance))}
                       onAnimationEnd={(event) => {
@@ -1036,19 +1003,21 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                             )}
                           </span>
                         </span>
-                        {thread ? (
+                        {thread && status ? (
                           <>
-                            <span data-tv="pip" data-status={tvThreadStatus(thread)}>
-                              {resolve(statusLabels[tvThreadStatus(thread)])}
-                            </span>
                             <span data-tv="card-heading">
                               <span data-tv="card-title">{thread.title}</span>
-                              {thread.branch && (
-                                <span data-tv="location">
-                                  <GitBranchIcon />
-                                  {thread.branch}
+                              <span data-tv="card-context">
+                                <span data-tv="pip" data-status={status}>
+                                  {resolve(statusLabels[status])}
                                 </span>
-                              )}
+                                {thread.branch && (
+                                  <span data-tv="location">
+                                    <GitBranchIcon />
+                                    {thread.branch}
+                                  </span>
+                                )}
+                              </span>
                             </span>
                             <span data-tv="card-meta">
                               {thread.pinnedAt === null ? null : (
@@ -1068,12 +1037,10 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                           </>
                         ) : (
                           <>
-                            <span data-tv="pip" data-status="new">
-                              <T>New thread</T>
-                            </span>
                             <span data-tv="card-heading">
                               <span data-tv="card-title">
-                                <T>Start a thread here</T>
+                                <PlusIcon className="mr-2 inline-block size-[1em] align-middle" />
+                                <T>New thread</T>
                               </span>
                             </span>
                             <span data-tv="card-meta">
@@ -1100,6 +1067,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               {tiles.length > 1 && (
                 <button type="button" aria-label={label("previous")} onClick={() => moveFocus(-1)}>
                   <ChevronLeftIcon />
+                  {hints && <Kbd>{legend("previous")}</Kbd>}
                 </button>
               )}
               <button type="button" data-tv="select" onClick={() => openTile(focusIndex)}>
@@ -1113,6 +1081,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
               </button>
               {tiles.length > 1 && (
                 <button type="button" aria-label={label("next")} onClick={() => moveFocus(1)}>
+                  {hints && <Kbd>{legend("next")}</Kbd>}
                   <ChevronRightIcon />
                 </button>
               )}
@@ -1224,7 +1193,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       )}
       {dialog === "actions" && (
         <TvActions
-          actions={menu.filter(available)}
+          available={available}
           legend={legend}
           label={label}
           onClose={() => setDialog(null)}
@@ -1310,8 +1279,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                   ) : (
                     <>
                       {hints && <Kbd data-button={button}>{button}</Kbd>}
-                      {Icon && <Icon />}
-                      {!iconOnly.has(id) && label(id)}
+                      {Icon ? <Icon /> : label(id)}
                     </>
                   )}
                   {id === "waiting" && <b>{waiting.length}</b>}

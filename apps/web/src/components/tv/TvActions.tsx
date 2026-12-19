@@ -45,14 +45,25 @@ function TvMenu({
   );
 }
 
+const actionGroups: TvAction[][] = [
+  ["answer", "notification", "waiting"],
+  ["threads", "newThread"],
+  ["git", "merge", "diff"],
+  ["snooze", "pin", "settle"],
+  ["host", "model", "effort", "prompt", "items"],
+  ["usage", "gauges"],
+  ["focus", "fullscreen", "grouping", "hub", "larger", "smaller"],
+  ["hints", "keys", "exit"],
+];
+
 export function TvActions({
-  actions,
+  available,
   legend,
   label,
   run,
   onClose,
 }: {
-  actions: readonly TvAction[];
+  available: (id: TvAction) => boolean;
   legend: (id: TvAction) => string;
   label: (id: TvAction) => string;
   run: (id: TvAction) => void;
@@ -61,12 +72,26 @@ export function TvActions({
   const gt = useGT();
   return (
     <TvMenu title={gt`Actions`} onClose={onClose}>
-      {actions.map((id) => (
-        <button type="button" key={id} data-tv-row="" onClick={() => run(id)}>
-          {label(id)}
-          <Kbd>{legend(id)}</Kbd>
-        </button>
-      ))}
+      {actionGroups.map((group) => {
+        const actions = group.filter(available);
+        if (!actions.length) return null;
+        return (
+          <div
+            key={group[0]}
+            className="border-t border-border/60 py-1.5 first:border-0 first:pt-0 last:pb-0"
+          >
+            {actions.map((id) => {
+              const button = legend(id);
+              return (
+                <button type="button" key={id} data-tv-row="" onClick={() => run(id)}>
+                  {label(id)}
+                  <Kbd data-button={button}>{button}</Kbd>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
     </TvMenu>
   );
 }

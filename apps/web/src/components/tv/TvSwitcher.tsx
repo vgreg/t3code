@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CheckIcon, InboxIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
 import { useTvMode } from "../../tvMode";
 import { tvBindings, tvLegend } from "./tvControls";
@@ -56,6 +57,10 @@ export function TvSwitcher({
   const [tab, setTab] = useState(0);
   const [start, setStart] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  const tabs = useRef<HTMLDivElement>(null);
+  const selectedRowOrTab = () =>
+    list.current?.querySelector<HTMLElement>("[data-current]") ??
+    tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
   const group = groups[tab] ?? groups[0];
   const rows = queues[group[0]];
   const offset = Math.min(
@@ -79,9 +84,7 @@ export function TvSwitcher({
       <DialogPopup
         data-tv-dialog="threads"
         className="max-w-3xl"
-        initialFocus={() =>
-          list.current?.querySelector<HTMLElement>("[data-current]") ?? list.current ?? true
-        }
+        initialFocus={() => selectedRowOrTab() ?? true}
         onKeyDown={(event) => {
           if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
             event.preventDefault();
@@ -91,10 +94,9 @@ export function TvSwitcher({
       >
         <div className="flex items-center gap-3 px-6 pt-5 pb-3">
           <DialogTitle>{gt`Threads`}</DialogTitle>
-          <span className="text-sm text-muted-foreground">{rows.length}</span>
-          <TvDialogHints />
+          <TvDialogHints canConfirm={rows.length > 0} />
         </div>
-        <div className="flex items-center gap-1 px-4 pb-3 text-muted-foreground">
+        <div className="mx-4 mb-3 flex items-center gap-1 border-b text-muted-foreground">
           <button
             type="button"
             className="shrink-0 px-1 text-sm hover:text-primary"
@@ -102,7 +104,7 @@ export function TvSwitcher({
           >
             {tvLegend(keys, legends, "left", m)}
           </button>
-          <div className="flex flex-1 gap-1 overflow-x-auto" role="tablist">
+          <div ref={tabs} className="flex flex-1 gap-1 overflow-x-auto" role="tablist">
             {groups.map(([id, label], index) => (
               <button
                 type="button"
@@ -114,11 +116,13 @@ export function TvSwitcher({
                     ? (node) => node?.scrollIntoView({ block: "nearest", inline: "nearest" })
                     : undefined
                 }
-                className="flex shrink-0 items-center gap-2 rounded-xs px-3 py-2 text-sm font-semibold hover:bg-muted aria-selected:bg-(--tv-signal) aria-selected:text-primary-foreground"
+                className="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-2 text-sm font-medium hover:text-foreground aria-selected:border-foreground aria-selected:text-foreground"
                 onClick={() => select(index)}
               >
-                {m(label)}{" "}
-                <span className="text-xs tabular-nums opacity-75">{queues[id].length}</span>
+                {m(label)}
+                {queues[id].length > 0 && (
+                  <span className="text-xs tabular-nums opacity-80">{queues[id].length}</span>
+                )}
               </button>
             ))}
           </div>
@@ -132,13 +136,12 @@ export function TvSwitcher({
         </div>
         <div
           data-tv="choices"
-          className="mx-4 mb-4 min-h-32"
+          className="mx-4 mb-4"
           key={group[0] + offset}
-          tabIndex={-1}
           ref={(node) => {
             if (!node || node === list.current) return;
             list.current = node;
-            (node.querySelector<HTMLElement>("[data-current]") ?? node).focus();
+            selectedRowOrTab()?.focus();
           }}
         >
           {offset > 0 && (
@@ -167,7 +170,12 @@ export function TvSwitcher({
                   </span>
                 )}
                 <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
-                  <strong className="truncate">{thread.title}</strong>
+                  <span className="flex items-center gap-2">
+                    <strong className="truncate font-semibold">{thread.title}</strong>
+                    {key === current && (
+                      <CheckIcon className="size-[1em] shrink-0 text-muted-foreground" />
+                    )}
+                  </span>
                   <small className="truncate">
                     {[
                       project?.title,
@@ -196,7 +204,13 @@ export function TvSwitcher({
             );
           })}
           {!rows.length && (
-            <p className="py-10 text-center text-muted-foreground">{gt`No threads`}</p>
+            <p
+              role="status"
+              className="flex flex-col items-center justify-center gap-3 text-muted-foreground"
+            >
+              <InboxIcon className="size-8 opacity-70" />
+              {gt`No threads`}
+            </p>
           )}
           {offset + PAGE_SIZE < rows.length && (
             <button
