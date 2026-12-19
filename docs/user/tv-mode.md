@@ -48,6 +48,12 @@ In the hub, use left and right, the bumpers or the wheel to bring a card forward
 
 Use up and down to change groups. Press `G` to switch between grouping by status and by project. Click a card to select it and click it again to open it. The hub respects your system’s reduced motion preference.
 
+## Follow a subagent
+
+When **Subagents** appears in a conversation, press D-pad Right or `→` to open the child thread. If there are several, choose one with Up or Down and press `RT` or `Enter`. You can also select **Subagents** with the mouse.
+
+Press D-pad Left, `LT` or `Escape` to return to the parent one level at a time. Focus mode stays on as you move between them. If you're editing a prompt or looking at a preview or diff, back out of it first. Some providers let you read a subagent's work but only accept messages in the parent thread.
+
 ## Start a thread and dictate
 
 Press `N`. Choose a connected machine with left and right, select a project with up and down, then press `Enter`. The selected machine takes precedence over automatic load balancing. The model picker opens next. Press `Escape` to keep the default.

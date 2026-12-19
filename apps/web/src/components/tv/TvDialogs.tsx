@@ -60,6 +60,8 @@ export function TvLauncher({
   );
   const machine = machines[index];
   const choices = projects.filter((p) => p.environmentId === machine?.environmentId);
+  const titles = new Map<string, number>();
+  for (const project of choices) titles.set(project.title, (titles.get(project.title) ?? 0) + 1);
   const start = choices.find((p) => p.id === initial?.projectId) ?? choices[0];
   const step = (direction: number) =>
     setSelected(machines[(index + direction + machines.length) % machines.length]?.environmentId);
@@ -71,7 +73,7 @@ export function TvLauncher({
       }}
     >
       <DialogPopup
-        data-tv-dialog=""
+        data-tv-dialog="launch"
         initialFocus={() => list.current?.querySelector<HTMLElement>("[data-current]") ?? true}
         onKeyDown={(e) => {
           if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -120,9 +122,11 @@ export function TvLauncher({
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
                       <strong className="truncate font-semibold">{project.title}</strong>
-                      <small className="truncate" dir="rtl">
-                        <bdi>{project.workspaceRoot}</bdi>
-                      </small>
+                      {titles.get(project.title) !== 1 && (
+                        <small className="truncate" dir="rtl">
+                          <bdi>{project.workspaceRoot}</bdi>
+                        </small>
+                      )}
                     </span>
                   </button>
                 ))}

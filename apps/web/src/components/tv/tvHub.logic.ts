@@ -41,7 +41,7 @@ export function tvThreadStatus(thread: EnvironmentThreadShell): TvThreadStatus {
   return "idle";
 }
 
-function isSettled(thread: EnvironmentThreadShell): boolean {
+export function isSettled(thread: EnvironmentThreadShell): boolean {
   if (thread.settledOverride !== null) return thread.settledOverride === "settled";
   return thread.settledAt !== null;
 }

@@ -405,20 +405,87 @@ html:root[data-tv-mode][data-theme-id] {
   white-space: nowrap;
 }
 
-/* Card actions. Each plays once; the thread changes when it ends. */
 [data-tv="card"][data-arrived] {
-  animation: tv-card-arrive 0.26s var(--tv-ease);
+  animation: tv-card-arrive 320ms var(--tv-ease);
 }
-[data-tv="card"][data-fx="hop"] {
-  animation: tv-fx-hop 0.24s var(--tv-ease);
+[data-motion="settle"] > [data-tv="card"] {
+  animation: tv-fx-settle 390ms ease-in-out both;
 }
-[data-tv="card"][data-fx="lift"] {
-  animation: tv-fx-lift 0.24s ease-in forwards;
+[data-motion="snooze"] > [data-tv="card"] {
+  animation: tv-fx-snooze 320ms ease-in both;
 }
-[data-tv="card"][data-fx="drop"] {
-  animation: tv-fx-drop 0.24s ease-in forwards;
+[data-motion="pin"] > [data-tv="card"] {
+  animation: tv-fx-lift 290ms ease-in both;
+}
+[data-motion="unpin"] > [data-tv="card"] {
+  animation: tv-fx-drop 290ms ease-in both;
+}
+[data-tv="slot"][data-stays] > [data-tv="card"] {
+  animation: tv-fx-hop 310ms var(--tv-ease);
 }
 
+[data-tv="settle-light"] {
+  position: absolute;
+  pointer-events: none;
+  inset: 62% 0 auto;
+  height: max(2px, 0.16vw);
+  color: #acdcff;
+}
+[data-tv="settle-light"]::before,
+[data-tv="settle-light"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #7cdfff 17%, #fff 50%, #dbb4ff 83%, transparent);
+  animation: tv-horizon 390ms ease-out both;
+}
+[data-tv="settle-light"]::before {
+  inset: -8vh -10%;
+  background:
+    radial-gradient(ellipse closest-side at 38% 50%, #70d8ff9c, transparent),
+    radial-gradient(ellipse closest-side at 62% 50%, #dc94ff94, transparent);
+}
+[data-tv="settle-light"] i {
+  position: absolute;
+  width: max(2px, 0.19vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0.5vw currentColor;
+  animation: tv-mote 290ms ease-out both;
+}
+[data-tv="settle-light"] i:nth-child(even) {
+  color: #ebb6ff;
+}
+
+[data-tv="confirmation"] {
+  position: absolute;
+  pointer-events: none;
+  top: 4%;
+  right: 2.3%;
+  display: grid;
+  place-items: center;
+  width: clamp(48px, 4.2vw, 9vh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #acf4dd;
+  background: #111928f5;
+  border: 1px solid currentColor;
+  box-shadow:
+    0 0.5em 2em #0006,
+    0 0 1.6em color-mix(in srgb, currentColor 24%, transparent);
+  animation: tv-confirm 790ms var(--tv-ease) both;
+}
+[data-tv="confirmation"] svg {
+  width: 48%;
+  height: 48%;
+}
+[data-tv="confirmation"]:is([data-motion="snooze"], [data-motion="unsnooze"]) {
+  color: #cbb6ff;
+}
+[data-tv="confirmation"]:is([data-motion="pin"], [data-motion="unpin"]) {
+  color: #fce3b2;
+}
 [data-tv="pip"] {
   display: inline-flex;
   align-items: center;
@@ -473,8 +540,24 @@ html:root[data-tv-mode][data-theme-id] {
   animation: tv-swing-prev-b 0.21s var(--tv-ease);
 }
 
-[data-tv="page"][data-spawn] {
-  animation: tv-spawn 0.26s var(--tv-ease);
+@media (prefers-reduced-motion: no-preference) {
+  [data-tv="page"][data-spawn] {
+    animation: tv-spawn 370ms var(--tv-ease);
+  }
+  [data-tv-dialog="launch"] [data-tv="choices"] {
+    animation: tv-card-arrive 240ms var(--tv-ease);
+  }
+  [data-tv-dialog="launch"]::after,
+  [data-tv="page"][data-spawn] > [data-tv="win"]::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset: 0 5% auto;
+    height: max(2px, 0.15vw);
+    background: linear-gradient(90deg, transparent, #73ddff, white, #deaaff, transparent);
+    box-shadow: 0 0.15em 1.1em #8baaff9c;
+    animation: tv-ignite 580ms ease-out both;
+  }
 }
 
 [data-tv="page"] [data-tv="win"],
@@ -883,33 +966,115 @@ html:root[data-tv-mode][data-theme-id] {
 
 @keyframes tv-spawn {
   from {
-    transform: translateZ(-5vw) rotateX(2deg);
+    transform: translateY(4vh) translateZ(-16vw) rotateX(6deg);
     opacity: 0;
   }
-  60% {
+  65% {
     opacity: 1;
+  }
+}
+@keyframes tv-ignite {
+  from {
+    transform: scaleX(0.05);
+    opacity: 0;
+  }
+  34% {
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+@keyframes tv-confirm {
+  from {
+    transform: scale(0.76) translateY(-20%);
+    opacity: 0;
+  }
+  22%,
+  64% {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.96) translateY(-16%);
+    opacity: 0;
   }
 }
 @keyframes tv-card-arrive {
   from {
-    transform: translateY(2vh) scale(0.97);
+    transform: translateY(2.5vh) scale(0.94);
+    opacity: 0;
+  }
+}
+@keyframes tv-fx-settle {
+  from {
+    clip-path: inset(0 round 1.5vw);
+  }
+  22% {
+    transform: scale(0.97);
+    clip-path: inset(3% 0 1% round 1.5vw);
+  }
+  56%,
+  to {
+    transform: scale(0.86) translateY(2%);
+    clip-path: inset(62% 0 38% round 1.5vw);
+  }
+}
+@keyframes tv-horizon {
+  from,
+  23% {
+    transform: scale(0.45, 0.6);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.04, 1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.32, 1.45);
+    opacity: 0;
+  }
+}
+@keyframes tv-mote {
+  from,
+  38% {
+    transform: translateY(0) scale(0.5);
+    opacity: 0;
+  }
+  58% {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes tv-fx-snooze {
+  25% {
+    transform: translateY(-1vh) rotateX(3deg);
+  }
+  to {
+    transform: translateY(10vh) rotateX(-11deg) scale(0.78);
     opacity: 0;
   }
 }
 @keyframes tv-fx-hop {
-  45% {
-    transform: translateY(-1.1vh) scale(1.015);
+  38% {
+    transform: translateY(-1.7vh) scale(1.02);
+  }
+  68% {
+    transform: translateY(0.4vh) scale(0.995);
   }
 }
 @keyframes tv-fx-lift {
   to {
-    transform: translateY(-6vh) scale(0.96);
+    transform: translateY(-9vh) rotateX(7deg) scale(0.94);
     opacity: 0;
   }
 }
 @keyframes tv-fx-drop {
   to {
-    transform: translateY(6vh) scale(0.96);
+    transform: translateY(8vh) rotateX(-7deg) scale(0.94);
     opacity: 0;
   }
 }
@@ -922,9 +1087,12 @@ html:root[data-tv-mode][data-theme-id] {
   [data-tv="card"][data-arrived] {
     animation: none !important;
   }
-  /* Kept, but instant: the action runs when the animation ends. */
-  [data-tv="card"][data-fx] {
-    animation-duration: 1ms;
+  [data-motion] > [data-tv="card"],
+  [data-tv="confirmation"] {
+    animation-duration: 1ms !important;
+  }
+  [data-tv="settle-light"] {
+    display: none;
   }
 }
 

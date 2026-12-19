@@ -1,4 +1,11 @@
 import {
+  CheckIcon,
+  MoonIcon,
+  PinIcon,
+  PinOffIcon,
+  RotateCcwIcon,
+  SunIcon,
+  CornerUpLeftIcon,
   GitBranchIcon,
   CpuIcon,
   ClockIcon,
@@ -29,11 +36,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  AuthOrchestrationOperateScope,
+  isProviderNativeSubagentThread,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { useEnvironmentScope } from "../../state/session";
 import { useUiStateStore } from "../../uiStateStore";
 import { TvSwitcher, statusLabels } from "./TvSwitcher";
@@ -47,6 +58,10 @@ import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useEnvironments } from "../../state/environments";
+import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import { openLinkedThreadRead } from "../../lib/sideChatPane";
+import { TvAgents, useTvAgents, type TvAgent } from "./TvAgents";
+import { useDelegatedUnderParent, useQuietThreadShell } from "../../state/entities";
 import { useProjects, usePaletteThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
@@ -67,6 +82,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   buildTvHub,
   buildTvStatusHub,
+  isSettled,
   resolveTvFocus,
   selectTvThreads,
   stepTvIndex,
@@ -119,7 +135,16 @@ const OPEN_LAYER_SELECTOR =
 
 const TvUsage = lazy(async () => ({ default: (await import("../usage/UsagePage")).UsagePage }));
 const TvSourceControl = lazy(() => import("./TvSourceControl"));
-type TvDialog = "usage" | "launch" | "keys" | "threads" | "actions" | "snooze" | "git" | "merge";
+type TvDialog =
+  | "agents"
+  | "usage"
+  | "launch"
+  | "keys"
+  | "threads"
+  | "actions"
+  | "snooze"
+  | "git"
+  | "merge";
 interface HubState {
   readonly travel?: number;
   readonly groupKey: string | null;
@@ -127,12 +152,20 @@ interface HubState {
   readonly focus: Readonly<Record<string, string>>;
 }
 
-/** A card playing out an action: `hop` stays in its ring, `lift` and `drop` leave it. */
-interface CardFx {
+const feedbackIcons = {
+  settle: CheckIcon,
+  snooze: MoonIcon,
+  pin: PinIcon,
+  unpin: PinOffIcon,
+  unsettle: RotateCcwIcon,
+  unsnooze: SunIcon,
+};
+
+interface ThreadMotion {
   readonly key: string;
-  readonly kind: "hop" | "lift" | "drop";
-  readonly action: "pin" | "unpin" | "settle";
-  readonly sent: boolean;
+  readonly action: keyof typeof feedbackIcons;
+  // Keep the old card in its ring for the exit even if the server responds immediately.
+  readonly hub: readonly TvHubGroup[] | null;
 }
 
 interface SeenThreads {
@@ -186,7 +219,19 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   );
   const { pinThread, unpinThread, settleThread, unsettleThread, snoozeThread, unsnoozeThread } =
     useThreadActions();
-  const shells = usePaletteThreadShells();
+  const underParent = useDelegatedUnderParent();
+  const shells = usePaletteThreadShells().filter(
+    (thread) =>
+      !isShownUnderParent(
+        scopeThreadRef(thread.environmentId, thread.id),
+        thread.lineage,
+        underParent,
+      ),
+  );
+  const [lastAgent, setLastAgent] = useState<{
+    parent: ScopedThreadRef;
+    child: TvAgent;
+  } | null>(null);
   const projects = useProjects();
   const { environments } = useEnvironments();
   const machines = new Map(environments.map((machine) => [machine.environmentId, machine.label]));
@@ -194,7 +239,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   const nowMs = Date.parse(nowIso);
   const [hubState, setHubState] = useState<HubState>({ groupKey: null, focus: {} });
   const [seen, setSeen] = useState<SeenThreads>({ signature: null, keys: null, fresh: [] });
-  const [fx, setFx] = useState<CardFx | null>(null);
+  const [fx, setFx] = useState<ThreadMotion | null>(null);
   const [swap, setSwap] = useState<{ count: number; direction: "next" | "prev" } | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const wheelAt = useRef(0);
@@ -216,7 +261,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   const statusHub = buildTvStatusHub(threads, resolve);
   // With no live thread there is no status ring to show, so the projects stay up.
   const grouping = storedGrouping !== "project" && statusHub.length > 0 ? "status" : "project";
-  const hub = grouping === "status" ? statusHub : projectHub;
+  const hub = fx?.hub ?? (grouping === "status" ? statusHub : projectHub);
   const projectByKey = new Map(
     projects.map((entry) => [
       scopedProjectKey(scopeProjectRef(entry.environmentId, entry.id)),
@@ -231,23 +276,39 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   if (seen.signature !== signature) {
     setSeen({ signature, keys: threadKeys, fresh: tvArrivals(seen.keys, threadKeys) });
   }
-  // A card that left its ring stays hidden until the thread's new state arrives.
-  const fxThread =
-    fx === null ? null : (threads.find((thread) => tvThreadTileKey(thread) === fx.key) ?? null);
-  if (
-    fx !== null &&
-    (fxThread === null ||
-      (fx.sent && fx.action !== "settle" && (fxThread.pinnedAt !== null) === (fx.action === "pin")))
-  ) {
-    setFx(null);
-  }
   const onHub = pathname === TV_HUB_PATH;
-  const routeThreadKey =
-    routeTarget?.kind === "server" ? scopedThreadKey(routeTarget.threadRef) : null;
-  const routeThread =
-    routeThreadKey === null
-      ? null
-      : (shells.find((thread) => tvThreadTileKey(thread) === routeThreadKey) ?? null);
+  const routeRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
+  const routeThreadKey = routeRef ? scopedThreadKey(routeRef) : null;
+  const routeThread = useQuietThreadShell(routeRef);
+  const agents = useTvAgents(routeRef);
+  const linked = useParams({
+    strict: false,
+    select: (params) =>
+      lastAgent?.child.linked &&
+      params.viaEnvironmentId === lastAgent.child.linked.viaEnvironmentId &&
+      params.linkedEnvironmentId === lastAgent.child.environmentId &&
+      params.linkedThreadId === lastAgent.child.threadId
+        ? lastAgent.child
+        : null,
+  });
+  const openedFrom =
+    lastAgent && (linked || routeThreadKey === scopedThreadKey(lastAgent.child))
+      ? lastAgent.parent
+      : null;
+  const parent =
+    routeThread?.lineage.relationshipToParent === "subagent" &&
+    !routeThread.lineage.sideChat &&
+    routeThread.lineage.parentThreadId
+      ? scopeThreadRef(routeThread.environmentId, routeThread.lineage.parentThreadId)
+      : (openedFrom ??
+        (routeThread?.delegatedFrom && machines.has(routeThread.delegatedFrom.environmentId)
+          ? scopeThreadRef(
+              routeThread.delegatedFrom.environmentId,
+              routeThread.delegatedFrom.threadId,
+            )
+          : null));
+  const readOnlyAgent =
+    !!linked || (!!routeThread && isProviderNativeSubagentThread(routeThread.source));
 
   const notice = useTvNotice(queues, routeThreadKey);
   // Settings and Usage open as the app's own dialogs, so the hub stays in view behind them.
@@ -310,13 +371,15 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     (dialog === "snooze" || dialog === "actions" || dialog === "git" || dialog === "merge")
   )
     setPopup(null);
-  if (fx && !fx.sent && selectedKey !== fx.key) setFx(null);
+  if (dialog === "agents" && (!agents.length || popup?.target !== selectedKey)) setPopup(null);
+  if (fx && (selectedKey !== fx.key || onHub !== !!fx.hub)) setFx(null);
+  const FeedbackIcon = fx ? feedbackIcons[fx.action] : null;
   const canOperate = useEnvironmentScope(
     selected?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
-  const settled = !!selected && queues.settled.includes(selected);
-  const snoozed = !!selected && queues.snoozed.includes(selected);
+  const settled = !!selected && isSettled(selected);
+  const snoozed = !!selected && effectiveSnoozed(selected, { now: nowIso });
   const startRef =
     group?.ref ??
     (focusedThread === null
@@ -324,11 +387,12 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       : scopeProjectRef(focusedThread.environmentId, focusedThread.projectId));
 
   const settleArrivals = () => {
+    setFx(null);
     if (seen.fresh.length > 0) setSeen({ ...seen, fresh: [] });
   };
   const moveFocus = (delta: number) => {
     const tile = tiles[(focusIndex + delta + tiles.length) % tiles.length];
-    if (group === null || tile === undefined || tiles.length < 2 || (fx && !fx.sent)) return;
+    if (group === null || tile === undefined || tiles.length < 2) return;
     settleArrivals();
     setHubState({
       ...hubState,
@@ -337,7 +401,6 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     });
   };
   const moveGroup = (delta: number) => {
-    if (fx && !fx.sent) return;
     const next = hub[stepTvIndex(groupIndex, delta, hub.length)];
     if (next === undefined || next.key === group?.key) return;
     settleArrivals();
@@ -345,6 +408,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   };
   // The focused thread stays focused in the other grouping.
   const switchGrouping = () => {
+    setFx(null);
     const other = grouping === "status" ? projectHub : statusHub;
     const tile = focusedThread === null ? null : tvThreadTileKey(focusedThread);
     const target = tile === null ? undefined : other.find((entry) => entry.tiles.includes(tile));
@@ -355,63 +419,54 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         : { groupKey: target.key, focus: { ...hubState.focus, [target.key]: tile } },
     );
   };
-  const startFx = (action: "pin" | "settle") => {
-    if (focusedThread === null || fx !== null) return;
-    const pinned = focusedThread.pinnedAt !== null;
-    const leaves = action === "settle" || grouping === "status";
-    setFx({
-      key: tvThreadTileKey(focusedThread),
-      kind: !leaves ? "hop" : action === "settle" || pinned ? "drop" : "lift",
-      action: action === "settle" ? "settle" : pinned ? "unpin" : "pin",
-      sent: false,
-    });
-  };
-  // The animation plays first, so the card is seen leaving before the thread moves.
-  const finishFx = async () => {
-    if (fx === null || fx.sent || fxThread === null || group === null) return;
-    const ref = scopeThreadRef(fxThread.environmentId, fxThread.id);
-    const neighbor = tiles[focusIndex + 1] ?? tiles[focusIndex - 1];
-    if (fx.kind === "hop") setFx(null);
-    else {
-      setFx({ ...fx, sent: true });
-      if (neighbor !== undefined) {
-        setHubState({
-          ...hubState,
-          travel: (hubState.travel ?? 0) + (tiles[focusIndex + 1] ? 1 : -1),
-          focus: { ...hubState.focus, [group.key]: neighbor },
-        });
-      }
-    }
-    const result = await (fx.action === "settle"
-      ? settleThread(ref)
-      : fx.action === "pin"
-        ? pinThread(ref)
-        : unpinThread(ref));
-    if (result._tag !== "Failure") return;
+  const finishCardMotion = () => {
     setFx(null);
-    if (isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title:
-          fx.action === "settle"
-            ? gt`Could not settle the thread`
-            : fx.action === "pin"
-              ? gt`Could not pin the thread`
-              : gt`Could not unpin the thread`,
-        description: error instanceof Error ? error.message : gt`An error occurred.`,
-      }),
-    );
+    if (!fx?.hub || !group || tiles.length < 2) return;
+    if (group.ref && (fx.action === "pin" || fx.action === "unpin")) return;
+    moveFocus(tiles[focusIndex + 1] ? 1 : -1);
   };
-  const openThread = (thread: EnvironmentThreadShell) => {
+  const openRef = (ref: ScopedThreadRef) => {
     browsing.current = true;
     setDialog(null);
     closeItems();
     void navigate({
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams({ environmentId: thread.environmentId, threadId: thread.id }),
+      params: buildThreadRouteParams(ref),
     });
+  };
+  const openThread = (thread: EnvironmentThreadShell) =>
+    openRef(scopeThreadRef(thread.environmentId, thread.id));
+  const openAgent = (agent: TvAgent) => {
+    if (!routeRef) return;
+    setSwap({ count: (swap?.count ?? 0) + 1, direction: "next" });
+    setLastAgent({ parent: routeRef, child: agent });
+    if (!agent.linked) {
+      openRef(agent);
+      return;
+    }
+    browsing.current = true;
+    setDialog(null);
+    closeItems();
+    openLinkedThreadRead({
+      panelRef: routeRef,
+      intent: "main",
+      navigate,
+      target: {
+        ...agent.linked,
+        environmentId: agent.environmentId,
+        threadId: agent.threadId,
+        title: agent.title,
+      },
+    });
+  };
+  const enterAgents = () => {
+    if (agents.length === 1 && agents[0]) openAgent(agents[0]);
+    else if (agents.length) setDialog("agents");
+  };
+  const returnToParent = () => {
+    if (!parent) return;
+    setSwap({ count: (swap?.count ?? 0) + 1, direction: "prev" });
+    openRef(parent);
   };
   const startThread = () => {
     setDialog("launch");
@@ -454,25 +509,51 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
   };
 
   const mutate = async (action: "settle" | "snooze" | "pin", until?: string) => {
-    if (!selected || !canOperate) return;
+    if (!selected || !canOperate || fx?.hub) return;
     const ref = scopeThreadRef(selected.environmentId, selected.id);
-    const result = await (action === "pin"
-      ? selected.pinnedAt
-        ? unpinThread(ref)
-        : pinThread(ref)
-      : action === "settle"
-        ? settled
-          ? unsettleThread(ref)
-          : settleThread(ref)
-        : until
-          ? snoozeThread(ref, until)
-          : unsnoozeThread(ref));
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    const command = () => {
+      if (action === "pin") {
+        return selected.pinnedAt
+          ? ({ name: "unpin", result: unpinThread(ref) } as const)
+          : ({ name: "pin", result: pinThread(ref) } as const);
+      }
+      if (action === "settle") {
+        return settled
+          ? ({ name: "unsettle", result: unsettleThread(ref) } as const)
+          : ({ name: "settle", result: settleThread(ref) } as const);
+      }
+      return until
+        ? ({ name: "snooze", result: snoozeThread(ref, until) } as const)
+        : ({ name: "unsnooze", result: unsnoozeThread(ref) } as const);
+    };
+    const { name, result: pending } = command();
+    const motion: ThreadMotion = {
+      key: tvThreadTileKey(selected),
+      action: name,
+      hub: onHub ? hub : null,
+    };
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (onHub && animate) setFx(motion);
+    const result = await pending;
+    if (result._tag === "Success") {
+      if (!onHub && animate) setFx(motion);
+      return;
+    }
+    setFx((current) => (current === motion ? null : current));
+    if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: error instanceof Error ? error.message : gt`An error occurred.`,
+          title:
+            name === "settle"
+              ? gt`Could not settle the thread`
+              : name === "pin"
+                ? gt`Could not pin the thread`
+                : name === "unpin"
+                  ? gt`Could not unpin the thread`
+                  : gt`An error occurred.`,
+          description: error instanceof Error ? error.message : undefined,
         }),
       );
     }
@@ -490,10 +571,11 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         return onHub && statusHub.length > 0;
       case "hub":
       case "focus":
+        return !!routeTarget || !!linked;
       case "model":
       case "prompt":
       case "effort":
-        return !!routeTarget;
+        return !!routeTarget && !readOnlyAgent;
       case "host":
         return routeTarget?.kind === "draft";
       case "items":
@@ -502,8 +584,10 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       case "git":
       case "merge":
         return !!routeThread && !!routeProject;
-      case "answer":
-        return !!routeThread && queues.waiting.includes(routeThread);
+      case "answer": {
+        const status = routeThread && tvThreadStatus(routeThread);
+        return status === "approval" || status === "input";
+      }
       case "pin":
       case "settle":
         return !!selected && canOperate;
@@ -544,8 +628,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         break;
       case "settle":
       case "pin":
-        if (onHub) startFx(action);
-        else void mutate(action);
+        void mutate(action);
         break;
       case "usage":
         setDialog("usage");
@@ -730,6 +813,10 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       } else return false;
       return consume();
     }
+    if (parent && logical === "Escape" && !chat.current?.diffOpen) {
+      if (!event.repeat) returnToParent();
+      return consume();
+    }
     if (logical === "Escape" && zen && !chat.current?.diffOpen) {
       if (!event.repeat) setZen(false);
       return consume();
@@ -758,6 +845,14 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       }
       return consume();
     }
+    if (logical === "ArrowRight" && agents.length) {
+      if (!event.repeat) enterAgents();
+      return consume();
+    }
+    if (logical === "ArrowLeft" && parent) {
+      if (!event.repeat) returnToParent();
+      return consume();
+    }
     if (vertical) {
       const timeline = root?.querySelector<HTMLElement>(".messages-timeline-scroll");
       timeline?.scrollBy({ top: delta * timeline.clientHeight * 0.65 });
@@ -770,7 +865,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
     return registerCommands({}, { capture: true, onKeyDown: (event) => onCaptureKeyDown(event) });
   }, []);
 
-  const immersive = zen && !!routeTarget && !activeRail;
+  const immersive = zen && (!!routeTarget || !!linked) && !activeRail;
   const dock: TvAction[] = onHub
     ? ["threads", "waiting", "newThread", "grouping", "fullscreen", "actions", "keys"]
     : [
@@ -785,7 +880,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         "actions",
         "focus",
       ];
-  const title = pageTitle(pathname, routeTarget, routeThread, resolve);
+  const title = linked?.title ?? pageTitle(pathname, routeTarget, routeThread, resolve);
   // In a thread the corner names its project; on the hub it names the ring.
   const groupProject = group?.ref ? (projectByKey.get(group.key) ?? null) : null;
   const startProject =
@@ -868,12 +963,24 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
             )}
           </div>
         ) : (
-          <button type="button" data-tv="where" onClick={toHub} aria-label={gt`Back to the hub`}>
+          <button
+            type="button"
+            data-tv="where"
+            onClick={parent ? returnToParent : toHub}
+            aria-label={parent ? gt`Open parent thread` : gt`Back to the hub`}
+          >
             {hints && <Kbd>{legend("back")}</Kbd>}
-            <b>
-              <ProjectName project={whereProject} title={whereTitle} />
-            </b>
-            {routeThread?.branch && (
+            {parent ? (
+              <>
+                <CornerUpLeftIcon className="size-4 shrink-0" />
+                <b>{gt`Parent thread`}</b>
+              </>
+            ) : (
+              <b>
+                <ProjectName project={whereProject} title={whereTitle} />
+              </b>
+            )}
+            {!parent && routeThread?.branch && (
               <span>
                 <GitBranchIcon />
                 {routeThread.branch}
@@ -944,12 +1051,16 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                 const machine = environmentId ? machines.get(environmentId) : null;
                 const status = thread ? tvThreadStatus(thread) : null;
                 const focused = offset === 0 && index === rowFocus;
-                const cardFx = fx?.key === tile ? fx.kind : undefined;
+                const cardFx = focused && fx?.hub ? fx.action : undefined;
                 return (
                   <div
                     key={slot.key}
                     data-tv="slot"
                     data-depth={Math.abs(slot.distance)}
+                    data-motion={cardFx}
+                    data-stays={
+                      entry.ref && (cardFx === "pin" || cardFx === "unpin") ? "" : undefined
+                    }
                     inert={slot.opacity === 0}
                     data-tv-move=""
                     style={{
@@ -961,7 +1072,6 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                       type="button"
                       data-tv="card"
                       data-focused={focused ? "" : undefined}
-                      data-fx={cardFx}
                       data-arrived={seen.fresh.includes(tile) ? "" : undefined}
                       tabIndex={focused ? 0 : -1}
                       onPointerMove={(event) => {
@@ -976,8 +1086,12 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                       }}
                       onClick={() => (focused ? openTile(index) : moveFocus(slot.distance))}
                       onAnimationEnd={(event) => {
-                        if (cardFx !== undefined && event.animationName.startsWith("tv-fx-")) {
-                          void finishFx();
+                        if (
+                          cardFx &&
+                          event.target === event.currentTarget &&
+                          event.animationName.startsWith("tv-fx-")
+                        ) {
+                          finishCardMotion();
                         }
                       }}
                     >
@@ -1052,6 +1166,7 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
                         )}
                       </TvWindow>
                     </button>
+                    {cardFx === "settle" && <SettlementLight />}
                   </div>
                 );
               })}
@@ -1125,6 +1240,19 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         <TvWindow title={title}>
           <TvControls value={{ chat, file, pickModel, setPickModel, zen }}>{children}</TvControls>
         </TvWindow>
+        {fx && !fx.hub && FeedbackIcon && (
+          <span
+            key={fx.action}
+            aria-hidden="true"
+            data-tv="confirmation"
+            data-motion={fx.action}
+            onAnimationEnd={(event) => {
+              if (event.target === event.currentTarget) setFx(null);
+            }}
+          >
+            <FeedbackIcon />
+          </span>
+        )}
         {activeRail !== null && !activeRail.open ? (
           <TvItemRail items={activeRail.items} index={activeRail.index} onPick={pickItem} />
         ) : null}
@@ -1181,6 +1309,9 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         />
       )}
       {dialog === "keys" && <TvBindings keys={keys} onClose={() => setDialog(null)} />}
+      {dialog === "agents" && (
+        <TvAgents agents={agents} onPick={openAgent} onClose={() => setDialog(null)} />
+      )}
       {dialog === "threads" && (
         <TvSwitcher
           queues={queues}
@@ -1248,6 +1379,13 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
       )}
       <div data-tv="hud" data-edge="bottom">
         <div data-tv="dock">
+          {!activeRail && agents.length > 0 && (
+            <button type="button" onClick={enterAgents} data-action="agents">
+              {hints && <Kbd>{legend("right")}</Kbd>}
+              {gt`Subagents`}
+              <span data-tv="group-count">{agents.length}</span>
+            </button>
+          )}
           {activeRail ? (
             <TvPreviewControls activeRail={activeRail} itemKey={itemKey} legend={legend} />
           ) : (
@@ -1295,6 +1433,23 @@ export function TvShell({ children }: { readonly children: ReactNode }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function SettlementLight() {
+  return (
+    <span data-tv="settle-light" aria-hidden="true">
+      {[8, 16, 20, 29, 38, 42, 54, 61, 66, 76, 84, 90].map((position, index) => (
+        <i
+          key={position}
+          style={{
+            left: `${position}%`,
+            transform: `translate(${((position % 7) - 3) * 0.62}vw, ${-3 - ((index * 7) % 9)}vh)`,
+            animationDelay: `${(index * 29) % 95}ms`,
+          }}
+        />
+      ))}
+    </span>
   );
 }
 

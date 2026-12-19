@@ -9,7 +9,7 @@ import { moveRow } from "./TvDialogs";
 import { TvDialogHints } from "./TvDialogHints";
 import { tvLabels, type TvAction } from "./tvControls";
 
-function TvMenu({
+export function TvMenu({
   title,
   children,
   onClose,
